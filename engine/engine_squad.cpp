@@ -9,6 +9,7 @@
 #include "agent.h"
 #include "role_ai.h"
 #include "gk_ai.h"
+#include <algorithm>
 #include <format>
 #include <cmath>
 #include <numbers>
@@ -245,6 +246,12 @@ void GameEngine::initBench() {
             a.height = a.positioning;
             bench[t].push_back({r.name, a, false});
         }
+        // Round-56: a club brings on its own men. The match spec used to carry eleven players and no
+        // more, so Pirlo and Kaka came on for a team that had never signed them, and their goals and
+        // ratings belonged to nobody. The draws above are still made, so a match is the same with and
+        // without a bench until its first substitution.
+        const RosterOverride& ro = (t == 0) ? homeRoster : awayRoster;
+        if (ro.active && ro.hasBench) bench[t] = ro.bench;
     }
     subsRemaining = {5, 5};
     nextSubCheckMs = 0;
@@ -280,7 +287,9 @@ void GameEngine::substituteSlot(Player& slot, BenchPlayer& in) {
     // on the event (live JSON) and in substitutionLog (summary, for .bin replays).
     char prefix = slot.team == Team::Home ? 'H' : 'A';
     std::string outName = slot.name;
-    std::string inName = std::format("{}{} {}", prefix, slot.id, in.name);
+    // A squad man keeps the name his club knows him by: everything after the match (goals, ratings,
+    // morale) finds him by it. The legends are named "H9 Messi" throughout.
+    std::string inName = in.fromSquad ? in.name : std::format("{}{} {}", prefix, slot.id, in.name);
     stats.recordSubstitution();
     // Hand the departing player his stat line before the slot is reset, so the
     // summary can report both men rather than crediting the arrival with both.
@@ -291,6 +300,10 @@ void GameEngine::substituteSlot(Player& slot, BenchPlayer& in) {
     emitEvent("sub", slot.x, slot.y, slot.id, -1, /*traceOnly=*/false, /*ownGoal=*/false, outName, inName);
     slot.name = inName;
     slot.attrs = in.attrs;
+    if (in.fromSquad) {
+        slot.foot = in.foot;
+        slot.moraleBoost = in.moraleBoost;
+    }
     slot.stamina = 100.0; // fresh legs
     slot.injurySeverity = 0.0;
     slot.needsReplacement = false;   // the latched knock leaves with him
@@ -322,7 +335,7 @@ void GameEngine::resetSlotRuntime(int slotId) {
 // Round-54: how well a reserve suits the shirt he would be given. The pick used to be the
 // highest speed + passing + tackling + positioning whoever was going off, which favours
 // defenders: Cannavaro came on for Ronaldo and played centre-forward.
-static double reserveFit(Role role, const PlayerAttributes& a) {
+static double attributeFit(Role role, const PlayerAttributes& a) {
     switch (role) {
         case Role::CB: return a.tackling + a.positioning;
         case Role::FB: return a.tackling + 0.5 * a.speed + 0.5 * a.stamina;
@@ -332,6 +345,14 @@ static double reserveFit(Role role, const PlayerAttributes& a) {
         case Role::GK: return a.handling + a.positioning;
     }
     return 0.0;
+}
+
+// Negative: he cannot take that shirt. A squad man's own position counts for more than a few points
+// of attributes, and a keeper only ever replaces a keeper.
+static double reserveFit(Role role, const GameEngine::BenchPlayer& b) {
+    if (!b.fromSquad) return attributeFit(role, b.attrs);
+    if ((role == Role::GK) != (b.role == Role::GK)) return -1.0;
+    return attributeFit(role, b.attrs) + (b.role == role ? SUB_OWN_POSITION_BONUS : 0.0);
 }
 
 void GameEngine::updateSubstitutions() {
@@ -364,11 +385,16 @@ void GameEngine::updateSubstitutions() {
         if (subsRemaining[t] <= 0) continue;
         Team team = static_cast<Team>(t);
         bool windowOpen = state.clockMs >= subsOpenMs && state.clockMs >= nextSubWindowMs[t];
+        // A keeper is only ever changed because he is hurt, and only for another keeper.
+        const bool reserveKeeper = std::any_of(bench[t].begin(), bench[t].end(), [](const BenchPlayer& b) {
+            return b.fromSquad && !b.used && b.role == Role::GK;
+        });
         Player* worst = nullptr;
         double worstScore = -1e9;
         bool injuredFound = false;
         for (auto& p : state.players) {
-            if (p.team != team || p.role == Role::GK || p.sentOff) continue;
+            if (p.team != team || p.sentOff) continue;
+            if (p.role == Role::GK && !(p.needsReplacement && reserveKeeper)) continue;
             if (p.id == state.ball.controllerId) continue; // never swap a man mid-carry
             // Latched: injurySeverity decays at 1/90 per second, so a 0.30 knock
             // was gone in ~11s and the old `> 0.18` test almost never saw it.
@@ -387,7 +413,7 @@ void GameEngine::updateSubstitutions() {
         double bestFit = -1.0;
         for (auto& b : bench[t]) {
             if (b.used) continue;
-            double fit = reserveFit(worst->role, b.attrs);
+            double fit = reserveFit(worst->role, b);
             if (fit > bestFit) {
                 bestFit = fit;
                 best = &b;

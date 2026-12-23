@@ -16,7 +16,8 @@ namespace {
 // Load one team from a match-spec JSON object into a roster override + Config.
 // Shape: {"name":..,"tactics":{aggression,passingDirectness,overlapFrequency,
 // midfieldFreedom,defensiveLineHeight}, "players":[{"name":..,"attrs":{speed,
-// passing,creativity,shooting,tackling,positioning,stamina}} x11 in slot order]}.
+// passing,creativity,shooting,tackling,positioning,stamina}} x11 in slot order],
+// "bench":[{"name":..,"role":..,"foot":..,"attrs":{..}}, ...]}. bench is optional.
 void loadTeam(const nlohmann::json& t, GameEngine::RosterOverride& ro, GameEngine::Config& cfg) {
     auto num = [](const nlohmann::json& o, const char* k, double d) {
         return o.contains(k) && o[k].is_number() ? o[k].get<double>() : d;
@@ -29,13 +30,8 @@ void loadTeam(const nlohmann::json& t, GameEngine::RosterOverride& ro, GameEngin
         cfg.midfieldFreedom   = num(tac, "midfieldFreedom", 50);
         cfg.defensiveLineHeight = num(tac, "defensiveLineHeight", 50);
     }
-    const auto& players = t["players"];
-    for (int i = 0; i < 11 && i < (int)players.size(); ++i) {
-        const auto& p = players[i];
-        ro.names[i] = p.contains("name") && p["name"].is_string()
-            ? p["name"].get<std::string>() : ("P" + std::to_string(i));
+    auto readAttrs = [&](const nlohmann::json& p, PlayerAttributes& pa) {
         const auto& a = p.contains("attrs") ? p["attrs"] : p;
-        PlayerAttributes& pa = ro.attrs[i];
         pa.speed       = num(a, "speed", 50);
         pa.passing     = num(a, "passing", 50);
         pa.creativity  = num(a, "creativity", 50);
@@ -45,6 +41,13 @@ void loadTeam(const nlohmann::json& t, GameEngine::RosterOverride& ro, GameEngin
         pa.stamina     = num(a, "stamina", 90);
         pa.handling    = num(a, "handling", pa.positioning);   // keepers default handling to positioning
         pa.height      = num(a, "height", pa.positioning);     // defaults to positioning => aerial duel unchanged
+    };
+    const auto& players = t["players"];
+    for (int i = 0; i < 11 && i < (int)players.size(); ++i) {
+        const auto& p = players[i];
+        ro.names[i] = p.contains("name") && p["name"].is_string()
+            ? p["name"].get<std::string>() : ("P" + std::to_string(i));
+        readAttrs(p, ro.attrs[i]);
         ro.feet[i]     = (int)num(p, "foot", 1);               // +1 R / -1 L / 0 two-footed
         // Optional formation layout: per-slot role + home anchor (engine frame).
         // Any one present flips hasLayout; missing anchors fall back to the slot
@@ -57,6 +60,20 @@ void loadTeam(const nlohmann::json& t, GameEngine::RosterOverride& ro, GameEngin
         if (p.contains("homeY") && p["homeY"].is_number()) { ro.homeY[i] = p["homeY"].get<double>(); ro.hasLayout = true; }
         // Optional pre-match morale shading (runtime state, not a static attribute).
         if (p.contains("moraleBoost") && p["moraleBoost"].is_number()) ro.moraleBoost[i] = p["moraleBoost"].get<double>();
+    }
+    if (t.contains("bench") && t["bench"].is_array()) {
+        ro.hasBench = true;
+        for (const auto& p : t["bench"]) {
+            if (!p.is_object() || !p.contains("name") || !p["name"].is_string()) continue;
+            GameEngine::BenchPlayer b;
+            b.fromSquad = true;
+            b.name = p["name"].get<std::string>();
+            readAttrs(p, b.attrs);
+            if (p.contains("role") && p["role"].is_string()) b.role = roleFromStr(p["role"].get<std::string>());
+            b.foot = static_cast<int>(num(p, "foot", 1));
+            b.moraleBoost = num(p, "moraleBoost", 0.0);
+            ro.bench.push_back(std::move(b));
+        }
     }
     ro.active = true;
 }

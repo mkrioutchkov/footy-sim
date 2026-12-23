@@ -11,6 +11,7 @@ import { physioEffect } from './staff.ts';
 import { resolveIntensity } from './training.ts';
 
 const DRAIN_MIN = 10, DRAIN_VAR = 8;        // condition a starter loses (10..17)
+const SUB_DRAIN_MIN = 3, SUB_DRAIN_VAR = 4;  // condition a man who came on loses (3..6: he played the last third)
 const RECOVER = 20;                          // condition a rested player regains
 const INJURY_BASE = 0.03, INJURY_TIRED = 0.10;   // per-start injury chance: 3% fresh, up to 13% exhausted
 const INJURY_MIN = 1, INJURY_VAR = 5;        // matchdays sidelined (1..5)
@@ -26,7 +27,26 @@ export function startInjuryRisk(fitness: number, injuryMult = 1): number {
   return Math.max(0, Math.min(1, (INJURY_BASE + (1 - f / 100) * INJURY_TIRED) * injuryMult));
 }
 
-export function fitnessTick(leagueId: number): InjuryEvent[] {
+// team id -> the names of everyone who appeared for it this matchday, substitutes included. A match
+// with no per-player rows (already played, say) adds nothing, and its reserves count as rested.
+export function namesWhoPlayed(results: ({ fixtureId: number; players?: { name: string; team: 'home' | 'away' }[] } | null | undefined)[]): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  const sides = db.prepare('SELECT home_team_id AS home, away_team_id AS away FROM fixtures WHERE id = ?');
+  for (const r of results) {
+    if (!r?.players?.length) continue;
+    const fx = sides.get(r.fixtureId) as { home: number; away: number } | undefined;
+    if (!fx) continue;
+    for (const p of r.players) {
+      const id = fx[p.team];
+      let names = out.get(id);
+      if (!names) out.set(id, names = new Set());
+      names.add(p.name);
+    }
+  }
+  return out;
+}
+
+export function fitnessTick(leagueId: number, playedNames?: Map<number, Set<string>>): InjuryEvent[] {
   const events: InjuryEvent[] = [];
   const setFit = db.prepare('UPDATE players SET fitness = ? WHERE id = ?');
   const setInj = db.prepare('UPDATE players SET injured_matches = ? WHERE id = ?');
@@ -48,6 +68,8 @@ export function fitnessTick(leagueId: number): InjuryEvent[] {
     } catch { /* ignore — identity XI */ }
     const xiIdx = fieldedXIIndices(players, p => p.injured_matches > 0, t.formation ?? DEFAULT_FORMATION, lineup);
     const starterIds = new Set(xiIdx.map(i => players[i].id));
+    const played = playedNames?.get(id);
+    const cameOn = (p: { id: number; name: string }): boolean => !!played?.has(p.name) && !starterIds.has(p.id);
     const physio = physioEffect(id);   // identity (injuryMult 1, recoverBonus 0) for a club with no physios
     // 1. drain the starters, recover everyone else (a good physio recovers the rested faster)
     //    Round-perf: a rested man already at 100 clamps straight back to 100, so most of a squad's rows
@@ -56,7 +78,9 @@ export function fitnessTick(leagueId: number): InjuryEvent[] {
     //    skipped row is bit-for-bit what the UPDATE would have left behind. The Math.random() draw stays
     //    unconditional (it is part of the RNG stream, not of the write).
     for (const p of players) {
-      const next = starterIds.has(p.id) ? p.fitness - (DRAIN_MIN + Math.floor(Math.random() * DRAIN_VAR)) : p.fitness + RECOVER + physio.recoverBonus;
+      const next = starterIds.has(p.id) ? p.fitness - (DRAIN_MIN + Math.floor(Math.random() * DRAIN_VAR))
+        : cameOn(p) ? p.fitness - (SUB_DRAIN_MIN + Math.floor(Math.random() * SUB_DRAIN_VAR))
+        : p.fitness + RECOVER + physio.recoverBonus;
       const clamped = Math.max(0, Math.min(100, next));
       if (clamped !== p.fitness) { setFit.run(clamped, p.id); }
     }

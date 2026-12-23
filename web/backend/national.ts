@@ -6,7 +6,7 @@
 import { db } from './db.ts';
 import { worldLeagues } from './season.ts';
 import { ROLE_SLOTS, overall } from './game.ts';
-import { playVirtualTie, type VirtualPlayer } from './match.ts';
+import { playVirtualTie, type VirtualPlayer, type VirtualSquad } from './match.ts';
 import { NATION_BY_KEY, NATIONS_BY_CONFED, CONFED_TOURNAMENT, nationName, type Confed } from './nations.ts';
 import { simulatePenaltyShootout, mulberry32 } from './shootout.ts';
 
@@ -27,21 +27,22 @@ function poolFor(worldId: number, nationKey: string): PoolPlayer[] {
 // keeper), pad with the best remaining. Two hand-kept copies of this loop would let the two
 // tournament families silently pick XIs by different rules.
 interface XiCandidate { name: string; role: string; attrs: Record<string, number>; personality: unknown; ovr: number; foot?: number }
-function pickXI(pool: XiCandidate[]): VirtualPlayer[] | null {
+function pickXI(pool: XiCandidate[]): VirtualSquad | null {
   const sorted = pool.slice().sort((a, b) => b.ovr - a.ovr);
   if (sorted.length < 11) return null;
   const used = new Set<number>(); const xi: VirtualPlayer[] = [];
+  const man = (p: XiCandidate): VirtualPlayer => ({ name: p.name, role: p.role, attrs: p.attrs, personality: p.personality, foot: p.foot ?? 1 });
   for (const role of ROLE_SLOTS) {
     let idx = sorted.findIndex((p, i) => !used.has(i) && p.role === role);
     if (idx < 0) idx = sorted.findIndex((_, i) => !used.has(i));   // pad with the best remaining of any role
-    used.add(idx); const p = sorted[idx];
-    xi.push({ name: p.name, role: p.role, attrs: p.attrs, personality: p.personality, foot: p.foot ?? 1 });
+    used.add(idx); xi.push(man(sorted[idx]));
   }
-  return xi;
+  return { xi, bench: sorted.filter((_, i) => !used.has(i)).map(man) };
 }
 
-// The best XI for a nation, ordered to the default formation's slots (GK first). null if < 11 available.
-export function selectNationalSquad(worldId: number, nationKey: string): VirtualPlayer[] | null {
+// The best XI for a nation, ordered to the default formation's slots (GK first), and everybody else as
+// its reserves. null if < 11 available.
+export function selectNationalSquad(worldId: number, nationKey: string): VirtualSquad | null {
   return pickXI(poolFor(worldId, nationKey));
 }
 
@@ -87,7 +88,7 @@ function largestPow2(n: number): number { let p = 1; while (p * 2 <= n) p *= 2; 
 // their (world-unique) name — that key is what's stored in the tie rows and rendered by the UI (a club
 // name has no flag, so it shows as-is). Returns null if the entrant can't field 11 (never happens for a
 // vetted field). Shared so nations and clubs run through one knockout.
-type SquadResolver = (key: string) => VirtualPlayer[] | null;
+type SquadResolver = (key: string) => VirtualSquad | null;
 
 // Play a single-elimination knockout to a champion, recording every tie. Sequential (off-season burst —
 // bounds engine spawns). Squads are re-selected per tie (cheap; the roster is fixed for the tournament).
@@ -103,7 +104,7 @@ async function runKnockout(tournamentId: number, seeded: string[], baseSeed: num
       let winner: string, hp: number | null = null, ap: number | null = null;
       if (res.homeScore > res.awayScore) winner = h;
       else if (res.awayScore > res.homeScore) winner = a;
-      else { const pen = simulatePenaltyShootout(seed, hs, as_); hp = pen.home; ap = pen.away; winner = pen.home > pen.away ? h : a; }
+      else { const pen = simulatePenaltyShootout(seed, hs.xi, as_.xi); hp = pen.home; ap = pen.away; winner = pen.home > pen.away ? h : a; }
       db.prepare('INSERT INTO tournament_ties (tournament_id, round, slot, home_nation, away_nation, seed, played, home_score, away_score, home_pens, away_pens, winner_nation) VALUES (?,?,?,?,?,?,1,?,?,?,?,?)')
         .run(tournamentId, round, slot / 2, h, a, seed, res.homeScore, res.awayScore, hp, ap, winner);
       winners.push(winner);
@@ -118,13 +119,13 @@ async function runKnockout(tournamentId: number, seeded: string[], baseSeed: num
 // engine-free virtual-tie machinery as the national cups, entrants keyed by club name. A faithful stand-in
 // for a true cross-country CWC until worlds span multiple countries; here "the world's best clubs" is a
 // robust, always-available field (ranked by best-XI strength, no dependency on standings history).
-function clubXI(worldId: number, teamId: number): { xi: VirtualPlayer[]; strength: number } | null {
+function clubXI(worldId: number, teamId: number): { squad: VirtualSquad; strength: number } | null {
   const rows = db.prepare('SELECT name, role, attrs, personality, foot FROM players WHERE team_id = ?').all(teamId) as { name: string; role: string; attrs: string; personality: string | null; foot: number | null }[];
   const pool = rows.map(p => { const attrs = JSON.parse(p.attrs) as Record<string, number>; return { name: p.name, role: p.role, attrs, personality: parseJSON(p.personality), ovr: overall(attrs, p.role), foot: p.foot ?? 1 }; });
-  const xi = pickXI(pool);
-  if (!xi) return null;
-  const strength = Math.round(xi.slice(0, 11).reduce((s, p) => s + overall(p.attrs, p.role), 0) / 11);
-  return { xi, strength };
+  const squad = pickXI(pool);
+  if (!squad) return null;
+  const strength = Math.round(squad.xi.reduce((s, p) => s + overall(p.attrs, p.role), 0) / 11);
+  return { squad, strength };
 }
 
 interface ClubEntry { name: string; teamId: number; strength: number }
@@ -175,7 +176,7 @@ export async function runInternationalTournaments(worldId: number, season: numbe
       const byName = new Map(clubs.map(c => [c.name, c.teamId]));
       const keys = seedBracket(clubs.slice(0, size).map(c => c.name), (baseSeed ^ 0x0c1b) >>> 0);
       const id = createTournament(worldId, season, 'club_world_cup', null, 'Club World Cup');
-      const champ = await runKnockout(id, keys, (baseSeed ^ 0xc1ab) >>> 0, name => clubXI(worldId, byName.get(name)!)?.xi ?? null, name => name, 'club');
+      const champ = await runKnockout(id, keys, (baseSeed ^ 0xc1ab) >>> 0, name => clubXI(worldId, byName.get(name)!)?.squad ?? null, name => name, 'club');
       db.prepare('UPDATE tournaments SET champion = ? WHERE id = ?').run(champ, id);
       held.push({ name: 'Club World Cup', kind: 'club_world_cup', confed: null, champion: champ, teams: size });
     }

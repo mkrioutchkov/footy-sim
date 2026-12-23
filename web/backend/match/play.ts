@@ -4,13 +4,14 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { db } from '../db.ts';
-import { DEFAULT_TACTICS } from '../game.ts';
+import { DEFAULT_TACTICS, type Role } from '../game.ts';
 import { consumeTeamTalk } from '../teamtalk.ts';
 import { tallyFixtureStats } from '../leaders.ts';
 import { simulatePenaltyShootout, type ShootoutPlayer } from '../shootout.ts';
 import { MINUTES, SPEC_DIR } from './runtime.ts';
 import { weatherForSeed } from './weather.ts';
-import { getFixture, writeSpec, buildTieSpec } from './spec.ts';
+import { getFixture, writeSpec, buildTieSpec, benchFor } from './spec.ts';
+import { engineRole } from '../formations.ts';
 import { type SummaryPlayer, type SummaryResult, runEngineSummary } from './summary.ts';
 import { hasHumanStake } from './recordings.ts';
 import { enqueueRecording } from './capture.ts';
@@ -83,12 +84,17 @@ export function playCupTie(tieId: number): Promise<CupTieResult> {
 
 // §national-teams: play a match between two arbitrary player lists (a national XI) with NO teams/players
 // rows — the engine only reads the spec JSON. Same neutral-base spec as a default-shape AI-vs-AI club tie
-// (name + tactics + 11 players by attrs), so it needs zero engine change. Players must be pre-ordered to
+// (name + tactics + 11 players by attrs), so it needs zero engine change. The XI must be pre-ordered to
 // the default formation's slots (GK first). Returns the full summary (scores + per-player stats).
 export interface VirtualPlayer { name: string; role: string; attrs: Record<string, number>; personality?: unknown; foot?: number }
-export function playVirtualTie(seed: number, homeName: string, homePlayers: VirtualPlayer[], awayName: string, awayPlayers: VirtualPlayer[], tag = 'nat'): Promise<SummaryResult> {
-  const side = (name: string, players: VirtualPlayer[]) => ({ name, tactics: DEFAULT_TACTICS, players: players.slice(0, 11).map(p => ({ name: p.name, attrs: p.attrs, foot: p.foot ?? 1, personality: p.personality ?? null })) });
-  const spec: Record<string, unknown> = { seed, minutes: MINUTES, home: side(homeName, homePlayers), away: side(awayName, awayPlayers) };
+export interface VirtualSquad { xi: VirtualPlayer[]; bench: VirtualPlayer[] }
+export function playVirtualTie(seed: number, homeName: string, homeSquad: VirtualSquad, awayName: string, awaySquad: VirtualSquad, tag = 'nat'): Promise<SummaryResult> {
+  const man = (p: VirtualPlayer) => ({ name: p.name, attrs: p.attrs, foot: p.foot ?? 1, personality: p.personality ?? null });
+  const side = (name: string, s: VirtualSquad) => ({
+    name, tactics: DEFAULT_TACTICS, players: s.xi.slice(0, 11).map(man),
+    bench: benchFor(s.bench).map(p => ({ ...man(p), role: engineRole(p.role as Role) })),
+  });
+  const spec: Record<string, unknown> = { seed, minutes: MINUTES, home: side(homeName, homeSquad), away: side(awayName, awaySquad) };
   const weather = weatherForSeed(seed);
   if (weather !== 'clear') spec.weather = weather;
   const file = path.join(SPEC_DIR, `${tag}-${seed}.json`);

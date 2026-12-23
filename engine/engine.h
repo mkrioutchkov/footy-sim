@@ -60,6 +60,18 @@ public:
         double midfieldFreedom=50, defensiveLineHeight=50;
     };
 
+    // A man on the bench. The last four fields are only known for a club's own reserve (Round-56);
+    // the exhibition legends have just a name and attributes.
+    struct BenchPlayer {
+        std::string name;
+        PlayerAttributes attrs;
+        bool used = false;
+        bool fromSquad = false;       // sent by the match spec, as opposed to a legend
+        Role role = Role::CM;         // his own position, for choosing who replaces whom
+        int foot = 1;
+        double moraleBoost = 0.0;
+    };
+
     // ── Data-driven rosters (FM-style game). When a roster is active, the 11
     // players in that team's fixed formation slots (0..10) take their name +
     // attributes from the override instead of the hardcoded legends, and the
@@ -82,6 +94,10 @@ public:
         bool hasLayout = false;
         // Optional per-slot pre-match morale shading in [-1,1] (default 0 = neutral).
         std::array<double, 11> moraleBoost{};
+        // Round-56: the club's own reserves ("bench" in the spec). hasBench with an empty list means
+        // the club has nobody to bring on. Without the key the legends sit on the bench, as before.
+        bool hasBench = false;
+        std::vector<BenchPlayer> bench;
     };
 
     // ── Plain-English tactics (P1): compiled directives the engine executes
@@ -389,9 +405,8 @@ private:
 
     // Substitutions: an in-place identity swap (the on-pitch slot keeps its
     // id/role/position; only name+attrs+freshness change), so the 22-slot
-    // player array and every pointer into it stay valid — no bench array to
-    // dangle. Each team has a reserve pool and a 5-sub allowance.
-    struct BenchPlayer { std::string name; PlayerAttributes attrs; bool used = false; };
+    // player array and every pointer into it stay valid. Each team has a reserve
+    // pool (BenchPlayer, above) and a 5-sub allowance.
     // Round-31 summary-side sub log. The binary trace's event record is fixed-width
     // with no room for a name, so a .bin replay cannot recover who went off from the
     // event alone. The exporter joins this log to the trace's "sub" events on

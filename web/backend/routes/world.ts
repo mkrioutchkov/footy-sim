@@ -20,7 +20,7 @@ import { developmentTick } from '../training.ts';
 import { assembleInboxItems, matchdayHeadline, recordMatchdayInbox } from '../inbox.ts';
 import { payMatchdayIncome } from '../finances.ts';
 import { processMatchAftermath, tallyDivisionRatings } from '../news.ts';
-import { fitnessTick } from '../fitness.ts';
+import { fitnessTick, namesWhoPlayed } from '../fitness.ts';
 import { moraleTick } from '../morale.ts';
 import { requireUser, requireAdmin, requireTeam, idParam } from './shared.ts';
 
@@ -131,9 +131,10 @@ async function advanceWorldCore(worldLeagueId: number): Promise<WorldTurnCore> {
   const injuries: any[] = []; const transfers: any[] = []; const listingsExpired: any[] = [];
   const incomingBids: any[] = []; const faOffers: any[] = []; const contractEvents: any[] = [];
   const improvedByTeam: Record<number, number> = {}; let developedWorld = 0;
+  const playedNames = namesWhoPlayed(results);
   for (const l of leagues) {
     income.push(...payMatchdayIncome(l.id));
-    injuries.push(...fitnessTick(l.id)); moraleTick(l.id);
+    injuries.push(...fitnessTick(l.id, playedNames)); moraleTick(l.id);
     const mkt = marketTick(l.id);
     transfers.push(...mkt.filter((e: any) => e.type === 'sign' || e.type === 'buy_listed'));
     listingsExpired.push(...mkt.filter((e: any) => e.type === 'listing_expired'));
@@ -283,8 +284,8 @@ export function registerWorldRoutes(app: FastifyInstance): void {
     // Validate against the fixed registry (the same list GET /api/nations serves) and 404 instead.
     const key = String(req.params?.key ?? '');
     if (!NATION_BY_KEY.has(key)) return reply.code(404).send({ error: 'no such nation' });
-    const xi = selectNationalSquad(wid, key);
-    return { squad: (xi ?? []).map(p => ({ name: p.name, role: p.role, overall: overall(p.attrs, p.role) })) };
+    const xi = selectNationalSquad(wid, key)?.xi ?? [];
+    return { squad: xi.map(p => ({ name: p.name, role: p.role, overall: overall(p.attrs, p.role) })) };
   });
 
   // §national-teams: admin — run this world's internationals now (testing; normally fires at rollover).

@@ -74,7 +74,10 @@ Written by `web/backend/match.ts → buildSpec()`; consumed by the engine's
   "home": {
     "name": "Iron Lions",
     "tactics": { /* the 5 dials + formation, see Tactics below */ },
-    "players": [ { "name": "…", "attrs": { /* PlayerAttributes */ } }, … ]  // 11, sorted by slot (GK first)
+    "players": [ { "name": "…", "attrs": { /* PlayerAttributes */ } }, … ], // 11, sorted by slot (GK first)
+    // OPTIONAL: the reserves, up to 9. The engine picks who comes on by position (a keeper only for the
+    // keeper). An empty list means no substitutions; without the key it uses its own built-in names.
+    "bench": [ { "name": "…", "role": "CM", "foot": 1, "attrs": { … }, "moraleBoost": 0.1 }, … ]
   },
   "away": { … same shape … },
 

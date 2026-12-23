@@ -37,6 +37,6 @@ export { MatchStream, EventsReplayStream } from './match/streams.ts';
 export { viewerData, viewerRaw, publishViewerData, discardViewerRaw } from './match/viewer-data.ts';
 export { MATCH_CONCURRENCY, mapPool } from './match/pool.ts';
 export {
-  type PlayResult, type CupTieResult, type VirtualPlayer,
+  type PlayResult, type CupTieResult, type VirtualPlayer, type VirtualSquad,
   playFixture, recordReplay, playCupTie, playVirtualTie,
 } from './match/play.ts';

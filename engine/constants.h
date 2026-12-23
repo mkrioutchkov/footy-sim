@@ -715,6 +715,9 @@ inline constexpr double THROW_IN_MIN_TARGET    = 60.0;     // no 2-3m hand-offs:
 inline constexpr double THROW_TAKER_FLANK_RANGE = 260.0;   // a same-flank FB/WM within this takes the throw before the merely-nearest man
 inline constexpr double CORNER_AIM_ATTACKER_W  = 1.25;     // corner landing spot: weight of "an attacker is near it" against "no defender is near it" (was 0.5)
 
+// ── Substitutions (engine_squad.cpp) ──
+inline constexpr double SUB_OWN_POSITION_BONUS = 40.0;   // choosing a reserve: playing him in his own position is worth this many attribute points (fits run ~90-180)
+
 // ── Viewer data (main.cpp --replay-out FILE, replay_out.h) ──
 inline constexpr double REPLAY_STEP_MS = 80.0;   // keyframe spacing: ~12.5fps, which the viewer splines between
 inline constexpr double SENT_OFF_WALK_SPEED = 28.0;   // px/s: a sent-off man is drawn walking to the touchline (the simulation removes him at once)

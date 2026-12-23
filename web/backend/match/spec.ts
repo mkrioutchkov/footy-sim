@@ -1,10 +1,11 @@
 // Spec construction: the DB's view of two clubs -> the JSON object the engine consumes. The
 // oldest invariant in the repo lives here (GAME_LAYER_NOTES.md:25) — a default 4-3-3 identity XI
-// must emit a BYTE-IDENTICAL spec — so every field added since is conditional on opting in.
+// must emit a BYTE-IDENTICAL spec — so every field added since is conditional on opting in. The one
+// exception is `bench` (Round-56), always sent: without it the engine brings on its own legends.
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { db } from '../db.ts';
-import { getTeamWithPlayers, fieldedXIIndices, DEFAULT_TACTICS, type SetPieceTakers } from '../game.ts';
+import { getTeamWithPlayers, fieldedXIIndices, overall, DEFAULT_TACTICS, type Role, type SetPieceTakers } from '../game.ts';
 import { getTeamTalkDeltas } from '../teamtalk.ts';
 import type { Directive } from '../tactics.ts';
 import { FORMATIONS, DEFAULT_FORMATION, PITCH_W, engineRole } from '../formations.ts';
@@ -18,6 +19,16 @@ interface Fixture {
 
 export function getFixture(id: number): Fixture | null {
   return (db.prepare('SELECT * FROM fixtures WHERE id = ?').get(id) as Fixture | undefined) ?? null;
+}
+
+// The men on the bench: fit, not in the XI, best first, with a keeper among them if the club has one
+// to spare. The engine picks who comes on by position (engine_squad.cpp reserveFit).
+const BENCH_SIZE = 9;
+export function benchFor<T extends { role: string; attrs: Record<string, number> }>(reserves: T[]): T[] {
+  const ranked = reserves.map(p => ({ p, ovr: overall(p.attrs, p.role) })).sort((a, b) => b.ovr - a.ovr).map(x => x.p);
+  const keeper = ranked.find(p => p.role === 'GK');
+  const outfield = ranked.filter(p => p.role !== 'GK').slice(0, BENCH_SIZE - (keeper ? 1 : 0));
+  return keeper ? [keeper, ...outfield] : outfield;
 }
 
 const isIdentityXI = (lineup: number[] | null): boolean =>
@@ -73,8 +84,7 @@ function specForTeam(teamId: number, side: 'home' | 'away', talk?: Map<number, n
   // XI) gets an explicit per-slot layout.
   if ((formation === DEFAULT_FORMATION && isIdentityXI(t.lineup)) || !layout) {
     // personality rides along (engine ignores it) so the watch flow can read each
-    // player's personality by engine id without re-deriving the lineup order. The bench
-    // depth (slots 11+, added by the transfer market) stays out of the match.
+    // player's personality by engine id without re-deriving the lineup order.
     const xi = xiIdx.map(i => bySlot[i]);
     // §2.13: a pre-match team talk rides in as players[].moraleBoost (engine reads it at kickoff). Only
     // added when a talk gave this player a non-zero delta — no talk ⇒ no field ⇒ byte-identical spec.
@@ -104,7 +114,11 @@ function specForTeam(teamId: number, side: 'home' | 'away', talk?: Map<number, n
   // via designatedTakerFor and honours them at the restart (engine_setpiece.cpp). Truly unknown kinds are
   // still ignored by the engine (main.cpp `else continue`) — but the backend never emits those.
   const directives = resolvePlanDirectives([...(t.plan?.directives ?? []), ...setPieceTakerDirectives(t.setPieceTakers)], slotToEngine, side);
-  return { spec: { name: t.name, tactics, players }, directives };
+  const bench = benchFor(bySlot.filter(p => !slotToEngine.has(p.slot) && !p.injuredMatches)).map(p => {
+    const mb = talk?.get(p.slot);
+    return { name: p.name, role: engineRole(p.role as Role), attrs: p.attrs, foot: p.foot, personality: p.personality ?? null, ...(mb ? { moraleBoost: mb } : {}) };
+  });
+  return { spec: { name: t.name, tactics, players, bench }, directives };
 }
 
 // Build the per-player set-piece-taker directives the engine reads at a restart (omits any taker left on

@@ -116,7 +116,7 @@ export class LiveMatch {
   private motivationUsed: Record<Side, Map<number, number>> = { home: new Map(), away: new Map() };
   private moraleEst: Record<Side, Map<number, number>> = { home: new Map(), away: new Map() };
   private commands: Command[] = [];                 // event-sourcing log (§4)
-  private baseSpec: { home?: { players?: unknown[] }; away?: { players?: unknown[] }; directives?: Command['directives'] };
+  private baseSpec: { home?: { players?: unknown[]; bench?: unknown[] }; away?: { players?: unknown[]; bench?: unknown[] }; directives?: Command['directives'] };
   private capture: PassThrough | null = null;        // tee of frames -> recording (format 2)
   private readonly key: string;
   private readonly seed: number;
@@ -228,13 +228,17 @@ export class LiveMatch {
 
   // ── shouts → inject (no kill-respawn) ─────────────────────────────────────────
   private squadsFor(side: Side): { mine: SquadPlayer[]; opp: { id: number; name: string; role: string }[] } {
-    const make = (players: unknown[] | undefined, off: number) =>
-      (players ?? []).slice(0, 11).map((p: unknown, i: number) => {
-        const pl = p as { name?: string; role?: string; personality?: unknown };
-        return { id: off + i, name: pl.name ?? `P${off + i}`, role: pl.role ?? ROLE_SLOTS[i], personality: pl.personality ?? null };
+    // The men on the pitch now: a substitute answers to his own name, in the slot of the man he replaced.
+    type SpecMan = { name?: string; role?: string; personality?: unknown };
+    const onPitch = new Map(((this.latest?.players ?? []) as { id: number; name: string }[]).map(p => [p.id, p.name]));
+    const make = (team: { players?: unknown[]; bench?: unknown[] } | undefined, off: number) =>
+      ((team?.players ?? []) as SpecMan[]).slice(0, 11).map((pl, i) => {
+        const now = onPitch.get(off + i);
+        const sub = now && now !== pl.name ? ((team?.bench ?? []) as SpecMan[]).find(b => b.name === now) : undefined;
+        return { id: off + i, name: sub?.name ?? pl.name ?? `P${off + i}`, role: pl.role ?? ROLE_SLOTS[i], personality: (sub ?? pl).personality ?? null };
       });
-    const home = make(this.baseSpec.home?.players, 0);
-    const away = make(this.baseSpec.away?.players, 11);
+    const home = make(this.baseSpec.home, 0);
+    const away = make(this.baseSpec.away, 11);
     const mineArr = side === 'home' ? home : away;
     const oppArr = side === 'home' ? away : home;
     const mine: SquadPlayer[] = mineArr.map(p => ({
