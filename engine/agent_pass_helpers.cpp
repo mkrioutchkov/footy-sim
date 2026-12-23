@@ -210,6 +210,15 @@ bool PlayerAI::passTargetGates(Player& t, const Perception& per,
         // Round-53: `along` too. t2 is clamped, so a man right BEHIND the kick read as
         // standing in it and vetoed the lane.
         if (perp < 17.0 && t2 < 0.5 && passerDist < pbRadius && along > 0.0) pointBlank++;
+        // Round-60 (owner, 1:42: "why does 2 pass it to 6?"): a settled carrier was let off from 4.2m
+        // out, and everything here measures to where the receiver stands. Take the line the ball will
+        // leave on, led to his run, and refuse it with a presser standing on it.
+        else if (passerDist < PRESSER_LANE_DIST) {
+            const double lead = PRESSER_LANE_LEAD_S * d / 230.0;
+            const double lx = dx + t.vx * lead, ly = dy + t.vy * lead, len = std::max(std::hypot(lx, ly), 1.0);
+            const double ox = o.x + o.vx * 0.1 - p.x, oy = o.y + o.vy * 0.1 - p.y;
+            if (ox * lx + oy * ly > 0.0 && std::abs(ox * ly - oy * lx) / len < PRESSER_LANE_PERP) pointBlank++;
+        }
         // TOMBSTONE (seed 133 0:04, presser at the boot stepping across the
         // release): pricing these harder was tried twice — a pointBlank veto
         // (completion -7.0pts, marathon carries 8.5->16) and a graded double
@@ -403,7 +412,12 @@ std::optional<Action> PlayerAI::scorePassToTarget(Player& t, const Perception& p
         }
         reliefBall = oppInOurHalf >= 6 && recvOpen > 90.0;
     }
-    if (completion < (reliefBall ? 0.36 : 0.44) - longBall * 0.24) return std::nullopt;   // play_it_long: allow riskier long balls
+    // Round-60: the 0.44 floor stays for the final third, where a gamble can pay. Elsewhere half of
+    // all lost passes were ones the passer himself had priced below 0.55.
+    const double overdue = engine.longCarry(p.id);
+    // The ball to a man already running in behind keeps the old terms too: it is a gamble by nature.
+    const bool mayGamble = pitch::inFinalThird(p.x, p.team) || engine.isBreaking(t.id);
+    if (completion < (reliefBall ? 0.36 : mayGamble ? PASS_FLOOR_LAST_THIRD : lerp(PASS_FLOOR, PASS_FLOOR_LAST_THIRD, overdue)) - longBall * 0.24) return std::nullopt;   // play_it_long: allow riskier long balls
 
     // Blind-pass gate (watched replay seed 133 0:04/0:56: launches 163°/145°
     // off the passer's FACING — no-look bombs "the player isn't even facing
@@ -514,6 +528,8 @@ std::optional<Action> PlayerAI::scorePassToTarget(Player& t, const Perception& p
     // DEF/MID so the retention side stays priced conservatively.
     double progReward = roles::isAttacker(p.role) ? 0.34 : 0.27;
     double sc = completion * (0.34 + std::max(0.0, progression) * progReward * directness) - (1.0 - completion) * turnoverCost;   // Round-20: progression reward 0.34->0.27; Round-27: 0.34 restored for attackers only
+    if (!mayGamble && !engine.setPiece.armed) sc -= (1.0 - completion) * PASS_RISK_COST * (1.0 - overdue) * (1.0 - longBall);
+    if (completion > LONG_CARRY_URGE_FLOOR) sc += overdue * LONG_CARRY_PASS_URGE * completion;
     if (reliefBall) sc += 0.12;   // press-pinned escape beats the 15th sterile square recycle
     // A pressed last man playing it short-and-square hands the press the ball in
     // the worst place — tax the short lateral/backward option so the long relief

@@ -636,6 +636,7 @@ private:
         double crossY = 0;     // predicted intercept y at roll time (dive target)
         double reach = 0;      // rolled reach, reused for the handling decision
         bool willSave = true;  // false = a beaten dive: he commits but won't save
+        double fromY = 0;      // Round-60: where he dived from: how far, and to which side
     };
 
     // Goal-kick distribution window: the active goal-kick + a release/timeout timer.
@@ -1294,6 +1295,12 @@ private:
     // Chase aid: forward-simulate the ball (drag/gravity/bounce, no bodies) to
     // where it will actually be tAhead seconds out — see engine_physics.cpp.
     void predictBallPos(double tAhead, double& outX, double& outY) const;
+    // Round-60: where the man a pass is meant for takes it (engine_physics.cpp).
+    void receptionPoint(const Player& r, double& outX, double& outY);
+    struct Reception { int toId = -1, fromId = -1; double aimX = 0.0, aimY = 0.0; } reception;
+    void flagOddities(double jumpDist, double flightDist);
+    double longCarry(int id) const;   // Round-60: 0..1, how overdue the man on the ball is
+    struct PossessionSpell { bool active = false, won = false; Team team = Team::Home; double sinceMs = 0.0; } possessionSpell;
     bool checkGoal();
     bool checkWoodwork();
     bool checkOutOfPlay();

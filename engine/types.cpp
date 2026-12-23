@@ -48,6 +48,10 @@ QualityFlag qualityFlagFromStr(std::string_view s) {
     if (s == "carrier_overspeed") return QualityFlag::CarrierOverspeed;
     if (s == "gifted_pass") return QualityFlag::GiftedPass;
     if (s == "offside_ball_relocation") return QualityFlag::OffsideBallRelocation;
+    if (s == "phantom_deflection") return QualityFlag::PhantomDeflection;
+    if (s == "receiver_backs_off") return QualityFlag::ReceiverBacksOff;
+    if (s == "pass_into_presser") return QualityFlag::PassIntoPresser;
+    if (s == "quick_turnover") return QualityFlag::QuickTurnover;
     return QualityFlag::Unknown;
 }
 

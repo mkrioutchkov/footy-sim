@@ -358,7 +358,7 @@ bool GameEngine::attemptTackle(Player& tackler, Player& carrier, double extraRea
     // and build up play"): a good carrier rides more of the extra challenges
     // the defensive rounds added — control weighs heavier, shielding pays
     // more, cap up 0.60 -> 0.66.
-    double retainChance = clamp(carrierControl * 0.70 + (carrier.dribbleType == 3 ? 0.12 : 0.0) + (carrierShielded ? 0.24 : 0.0) + (fromBehind ? 0.10 : 0.0) - tackleSkill * 0.15, 0.0, 0.72);   // round-18: third retention step (owner: still too many turnovers)
+    double retainChance = clamp(carrierControl * 0.70 + (carrier.dribbleType == 3 ? 0.12 : 0.0) + (carrierShielded ? 0.24 : 0.0) + (fromBehind ? 0.10 : 0.0) - tackleSkill * 0.15 + TACKLE_RIDE_BONUS * (1.0 - longCarry(carrier.id)), 0.0, 0.83);   // round-18: third retention step (owner: still too many turnovers); Round-60: +0.18, cap 0.72 -> 0.83
     if (rng.random() < retainChance) {
         emitEvent("skill", carrier.x, carrier.y, carrier.id, tackler.id);
         // Round-41: RIDE PARITY. A man who commits and is beaten is out of the duel
@@ -568,5 +568,5 @@ double GameEngine::tackleCommitBar(const Player& tackler, const Player& carrier)
         double carryMs = state.clockMs - carrierTracker.carryStartMs;
         commitBar -= clamp((carryMs - 4000.0) / 8000.0, 0.0, 1.0) * 0.18;
     }
-    return commitBar;
+    return commitBar + TACKLE_COMMIT_RAISE * (1.0 - longCarry(carrier.id));   // Round-60: on top of the dials and the decay, so all of them keep their spread
 }

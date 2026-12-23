@@ -41,6 +41,8 @@ for (const seed of [102, 103]) {
   assert(state.ownPassGoals === 0, `seed ${seed} generated an own-pass goal`);
   assert(state.unknownLooseGoals === 0, `seed ${seed} generated an unknown loose-ball goal`);
   assert((state.qualityFlags?.restart_law_violation ?? 0) === 0, `seed ${seed} released a restart with players standing illegally (Law 14/16)`);
+  // Round-60: a save threw the ball 3 m and back in mid-air, and every flag was blind to it.
+  assert(state.qualityFlags?.phantom_deflection === 0, `seed ${seed}: the loose ball jumped, or turned with nobody near it`);
   assert(state.passSelection?.pressuredReceptions !== undefined, `seed ${seed} lacks pass selection telemetry`);
   assert((state.marking?.finalThirdSamples ?? 0) > 0, `seed ${seed} lacks marking telemetry`);
 }

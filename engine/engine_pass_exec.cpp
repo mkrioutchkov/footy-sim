@@ -44,6 +44,7 @@ void GameEngine::beginTrackedPass(Player& from, Player& to, bool isCross, bool i
     // the rawDist>240 / rawDist>350 vz rules in passBallTo above.
     pendingPass.isLofted = !isCross && dist(from.x, from.y, to.x, to.y) >= AERIAL_LONG_BALL_DIST
                            && state.ball.vz > 40.0;
+    reception = {to.id, from.id, to.x + to.vx * RECEIVE_STRIDE_S, to.y + to.vy * RECEIVE_STRIDE_S};   // Round-60: a caller that aims somewhere else says so after this
     pendingPass.isClear = isClear;   // Round-26: keep Clear releases out of the pass-completion ledger
     // Round-34 census (owner complaint 2, the 0:59 ball): was there already an
     // opponent within 70px (7m) of the PASSER when he let it go? Tagged onto the
@@ -197,6 +198,13 @@ void GameEngine::recordPassOutcome(Player& receiver) {
                 fromP ? (int) fromP->stamina : -1);
     }
     if (passOk) {
+        // Round-60: the man it was meant for is going the same way as the ball when it reaches him.
+        // A ball played for him to run on to is excepted.
+        if (receiver.id == pendingPass.toId && !pendingPass.isThrough && !pendingPass.isCross) {
+            const double lx = receiver.x - pendingPass.passerX, ly = receiver.y - pendingPass.passerY;
+            if (receiver.vx * lx + receiver.vy * ly > FLAG_BACKS_OFF_SPEED * std::hypot(lx, ly))
+                stats.recordQualityFlag(QualityFlag::ReceiverBacksOff);
+        }
         if (receiver.id >= 0 && receiver.id < 22 && pendingPass.fromId != receiver.id) {
             runtime[receiver.id].lastReceiveFrom = pendingPass.fromId;
             runtime[receiver.id].lastReceiveMs = state.clockMs;
@@ -219,6 +227,12 @@ void GameEngine::recordPassOutcome(Player& receiver) {
         if (receiver.id >= 0 && receiver.id < 22) runtime[receiver.id].lastTurnoverWinMs = state.clockMs;
         if (pendingPass.suicideRisk && state.clockMs - pendingPass.releaseMs < 800.0)
             stats.recordQualityFlag(QualityFlag::SuicidePass);
+        // Round-60 (owner, 1:42: "why does 2 pass it to 6?"): cut out at once by the man who was already
+        // pressing the passer. gifted_pass wants a passer in space, so it never saw these.
+        if (!pendingPass.isClear && !pendingPass.isCross && pendingPass.nearPress70
+            && receiver.id >= 0 && receiver.id < 22 && pendingPass.laneDistAtRelease[receiver.id] < 25.0
+            && state.clockMs - pendingPass.releaseMs < FLAG_PRESSER_CUT_MS)
+            stats.recordQualityFlag(QualityFlag::PassIntoPresser);
         // Owner ask (seed 437 0:03, a giveaway straight off the kickoff with
         // easy options everywhere): census of passes RELEASED within 5s of a
         // kickoff that the opponent cuts out. Measurement only.
@@ -896,6 +910,7 @@ bool GameEngine::passBallTo(Player& f, Player& t, bool throughBall, bool lob, co
     lastDeliberateKickMs = state.clockMs;
     lastDeliberateKickToucher = f.id;
     beginTrackedPass(f, t, selectedCross, throughBall, selectedCutback);
+    if (!selectedCross) { reception.aimX = predX; reception.aimY = predY; }
     if (audit) {
         pendingPass.auComp = audit->expectedCompletion;
         pendingPass.auBlk = audit->blockers;

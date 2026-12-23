@@ -63,7 +63,11 @@ enum class QualityFlag : uint8_t {
     BallTeleport,   // a loose ball's one-tick position jumped beyond any legal flight (seed 629 0:48 save-punch snap)
     CarrierOverspeed,   // a ball carrier's BODY stepped faster than the ramped dash peak (~104px/s) — the flat-120 burst artifact (round-23 arena 0:05)
     GiftedPass,   // an unforced ball cut by an opponent already standing in the release lane while the passer had space (round-23 "retard pass" outcome flag)
-    OffsideBallRelocation   // an offside award moved the ball >40px to the flagged player's feet — the ball had NOT arrived when the flag went up (round-30)
+    OffsideBallRelocation,   // an offside award moved the ball >40px to the flagged player's feet — the ball had NOT arrived when the flag went up (round-30)
+    PhantomDeflection,   // a loose ball turned with nobody near it, or moved further than its speed carries it (round-60, a save that threw it 3m)
+    ReceiverBacksOff,    // the man a pass was meant for was moving away from the passer as he took it (round-60)
+    PassIntoPresser,     // cut out within 700ms by the man already pressing the passer, in the lane at release (round-60)
+    QuickTurnover        // the ball won and lost again inside 3s of open play (round-60)
 };
 
 inline constexpr std::string_view to_string(Team t) { return t == Team::Home ? "home" : "away"; }

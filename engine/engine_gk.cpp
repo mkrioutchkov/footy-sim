@@ -52,6 +52,11 @@ void GameEngine::updateOneGK(Player& gk, double secs) {
     // Mid-save: dive at the predicted intercept point, nothing else matters.
     if (pendingSave.active && pendingSave.gkId == gk.id) {
         gk.targetX = gk.x;
+        {   // Round-60: he dives to where it passes HIM, not to where it would cross the line
+            const auto& sb = state.ball;
+            const double left = std::abs(gk.x - sb.x) / std::max(std::abs(sb.vx), 1.0);
+            pendingSave.crossY = sb.y + sb.vy * left;
+        }
         gk.targetY = clamp(pendingSave.crossY, 18.0, PITCH_H - 18.0);
         double dy = gk.targetY - gk.y;
         double diveSpeed = attrFactor(gk.attrs.speed) * MAX_PLAYER_SPEED * 2.2;
@@ -554,7 +559,7 @@ void GameEngine::tryGKSave() {
     bool unlikelyCond = saveChance < 0.12 || (timeToLineMs < 130 && trajectoryOffset > reach + 18.0 && speed > 310);
     stats.recordGkAssessment(unlikelyCond, false);
     shot.clearFlags();
-    pendingSave = {true, gk->id, shooterId, crossY, reach, true};
+    pendingSave = {true, gk->id, shooterId, crossY, reach, true, gk->y};
 }
 
 // The ball is in flight toward a keeper who has already won the save roll.
@@ -613,6 +618,7 @@ void GameEngine::applySaveOutcome(Player& gk, int shooterId, double reach) {
     // pressure or against heat, get a fist on it instead of gambling.
     bool gkPressured = gkUnderPressure(gk, 52.0);
     double contactOffset = dist(b.x, b.y, gk.x, gk.y);
+    contactOffset = std::max(contactOffset, std::abs(gk.y - pendingSave.fromY) * GK_STRETCH_REACH_COST);   // Round-60: he now meets the ball, so the stretch is in the dive
     bool comfortable = contactOffset < reach * 0.45 && speed < 265.0;
     // Handling now governs catch confidence (was positioning). Keep the SAME
     // short-circuit as before — rng.random() must only be drawn when the first
@@ -622,9 +628,11 @@ void GameEngine::applySaveOutcome(Player& gk, int shooterId, double reach) {
     bool caught = canHandle && comfortable && !gkPressured && rng.random() < catchChance;
     double fieldDir = fdFor(gk.team);
     double diveSide = (b.y >= gk.y) ? 1.0 : -1.0;
+    // Round-60: he pushes it on the way it was already going across him, or to the side he dived.
+    if (std::abs(b.vy) > 0.3 * std::abs(b.vx)) diveSide = b.vy >= 0.0 ? 1.0 : -1.0;
+    else if (std::abs(gk.y - pendingSave.fromY) > 4.0) diveSide = gk.y > pendingSave.fromY ? 1.0 : -1.0;
     if (caught) {
-        b.x = clamp(gk.x + fieldDir * 6.0, 10.0, PITCH_W - 10.0);
-        b.y = clamp(gk.y + diveSide * 4.0, 18.0, PITCH_H - 18.0);
+        runtime[gk.id].duel.carrierGatherUntilMs = state.clockMs + GK_GATHER_MS;   // Round-60: he gathers it in from where his hands met it
         b.vx = b.vy = b.vz = b.z = 0;
         b.curl = 0;
         b.controllerId = gk.id;
@@ -686,8 +694,9 @@ void GameEngine::applySaveOutcome(Player& gk, int shooterId, double reach) {
         : speed * (0.20 + rng.random() * 0.25);
     if (punch) {
         double punchDir = 0.9 + (rng.random() - 0.5) * 0.5;
-        b.x = clamp(gk.x + fieldDir * 28, 10.0, PITCH_W - 10.0);
-        b.y = clamp(gk.y + diveSide * 20, 18.0, PITCH_H - 18.0);
+        // Round-60 (owner: "the ball teleported around the time of the save"): no save writes the
+        // ball's position any more. It leaves from where he touched it.
+        blockReboundFor(gk.id, 900);
         b.vx = fieldDir * std::cos(punchDir) * clearSpeed;
         // Always punched to the dive side — the old formula sent left-side
         // dives back ACROSS the goal mouth.
@@ -697,8 +706,6 @@ void GameEngine::applySaveOutcome(Player& gk, int shooterId, double reach) {
         // Parry continues the shot's journey, pushed wide on the dive side.
         double inAng = std::atan2(b.vy, b.vx);
         double parryAng = inAng + diveSide * (0.55 + rng.random() * 0.5);
-        b.x = clamp(gk.x + fieldDir * 16, 10.0, PITCH_W - 10.0);
-        b.y = clamp(gk.y + diveSide * (PLAYER_R + BALL_R + 4.0), 18.0, PITCH_H - 18.0);
         b.vx = std::cos(parryAng) * clearSpeed;
         b.vy = std::sin(parryAng) * clearSpeed;
         // never parry INTO the goal: kill any goalward component
@@ -727,7 +734,7 @@ void GameEngine::resolveCrossClaim(Player& gk, double claimD) {
     double speed = std::hypot(b.vx, b.vy);
     double hf = attrFactor(gk.attrs.handling);
     double fieldDir = fdFor(gk.team);
-    double diveSide = (b.y >= gk.y) ? 1.0 : -1.0;
+    double diveSide = std::abs(b.vy) > 0.3 * std::abs(b.vx) ? (b.vy >= 0.0 ? 1.0 : -1.0) : (b.y >= gk.y) ? 1.0 : -1.0;   // Round-60: on the way it was already going
     gk.diveAnim = std::max(gk.diveAnim, 480.0);   // render-only stretch
 
     // Crowd: an attacker contesting the keeper's airspace makes a clean claim
@@ -744,8 +751,7 @@ void GameEngine::resolveCrossClaim(Player& gk, double claimD) {
     // DRAW #1 — caught. The committed gate IS the short-circuit (exactly like
     // the save roll), so this unconditional draw inside the block is safe.
     if (rng.random() < claimChance) {                          // CATCH → possession
-        b.x = clamp(gk.x + fieldDir * 6.0, 10.0, PITCH_W - 10.0);
-        b.y = clamp(gk.y + diveSide * 4.0, 18.0, PITCH_H - 18.0);
+        runtime[gk.id].duel.carrierGatherUntilMs = state.clockMs + GK_GATHER_MS;   // Round-60: he gathers it in from where his hands met it
         b.vx = b.vy = b.vz = b.z = 0; b.curl = 0;
         b.controllerId = gk.id;
         b.intendedReceiverId = -1;
@@ -775,8 +781,6 @@ void GameEngine::resolveCrossClaim(Player& gk, double claimD) {
         double clearSpeed = std::max(speed, 260.0) * agentFor(gk)->punchPower();
         // DRAW #3 — punch direction (only inside the punch branch).
         double punchDir = 0.9 + (rng.random() - 0.5) * 0.5;
-        b.x = clamp(gk.x + fieldDir * 28, 10.0, PITCH_W - 10.0);
-        b.y = clamp(gk.y + diveSide * 20, 18.0, PITCH_H - 18.0);
         b.vx = fieldDir * std::cos(punchDir) * clearSpeed;     // up the pitch, never goalward
         b.vy = diveSide * std::abs(std::sin(punchDir)) * clearSpeed * 0.9;  // to the dive side
         b.z = 6; b.vz = clearSpeed * 0.30;

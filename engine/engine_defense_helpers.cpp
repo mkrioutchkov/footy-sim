@@ -58,7 +58,7 @@ void GameEngine::assignPrimaryPress(DefenseContext& ctx, Player& carrier) {
     // A carrier who HOLDS the ball keeps the 30px gap — which is exactly what
     // lets the composure dwell breathe (tempo) without the defense leaking.
     double carrierDrive = std::max(0.0, -(carrier.vx * ctx.fd));   // px/s driving at our goal
-    double standoff = clamp(42.0 - carrierDrive * 0.45, 12.0, 42.0)
+    double standoff = clamp(PRESS_STANDOFF - carrierDrive * PRESS_DRIVE_CLOSE, 12.0, PRESS_STANDOFF)
                            - directiveBias[primary->id].pressTightness * 13.0
                            + directiveBias[primary->id].containBias * 22.0;
     // Round-19 (seed 629 0:27): CF received and pirouetted 180 degrees with the
@@ -85,12 +85,23 @@ void GameEngine::assignPrimaryPress(DefenseContext& ctx, Player& carrier) {
         dbb.pressEscortStartProg = carrierProg;
     }
     double escortMs = state.clockMs - dbb.pressEscortSinceMs;
-    bool escortStale = dist(primary->x, primary->y, carrier.x, carrier.y) < 46.0
-        && (escortMs > 1500.0 && carrierProg - dbb.pressEscortStartProg < 40.0
+    // Round-60 (owner: "rapid turnovers, lack of build-up play"): the block. A man on the ball in his
+    // own part of the pitch is watched, not hunted. He was met at 4m wherever he was and challenged
+    // within 1.5s, so four passes in five left under pressure and a match had ~150 tackles. A high
+    // line, an aggressive side, a tight-press order or a fresh regain gives him half the room.
+    const bool hunting = ctx.tactics.defensiveLineHeight > 62.0 || ctx.tactics.aggression > 66.0
+        || directiveBias[primary->id].pressTightness > 0.0 || state.clockMs < transitionUntilMs;
+    const double block = (hunting ? BLOCK_HUNTING : 1.0)
+        * (1.0 - clamp((carrierDrive - BLOCK_DRIVE_FROM) / BLOCK_DRIVE_BAND, 0.0, 1.0))   // a man running at us is met
+        * clamp((PITCH_W * BLOCK_END_FRAC - carrierProg) / (PITCH_W * BLOCK_BLEND_FRAC), 0.0, 1.0);
+    standoff = std::max(standoff, lerp(standoff, BLOCK_STANDOFF, block));
+    bool escortStale = block < 0.5 && dist(primary->x, primary->y, carrier.x, carrier.y) < 46.0
+        && (escortMs > PRESS_ESCORT_MS && carrierProg - dbb.pressEscortStartProg < 40.0
             // A LONG shadow counts even against a progressing carrier — being
             // carried past for 200px at touching distance is a beaten jockey,
             // not containment; he must force the duel.
-            || escortMs > 3000.0);
+            || escortMs > 2.0 * PRESS_ESCORT_MS);
+    standoff = lerp(standoff, std::min(standoff, LONG_CARRY_STANDOFF), longCarry(carrier.id));
     if (escortStale) standoff = 8.0;
     // Shade half a body inside (goal-center side) — show the carrier the wide
     // lane, protect the middle. The populated-box cross gate owns the wide lane.

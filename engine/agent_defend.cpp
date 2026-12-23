@@ -309,6 +309,13 @@ Action PlayerAI::scoreChase(const Perception& per) {
     // so arbitration falls back to shape/marking (the restart choreography).
     if (engine.setPiece.armed && b.controllerId < 0 && player.id != engine.setPiece.takerId)
         return Action{ActionType::Chase, 0.0};
+    // Round-60: the man a pass is meant for takes it at one spot, from the kick to the touch. The
+    // loose-ball reads below used to claim him for the last few metres and lead him off with the ball.
+    if (isIntendedReceiver && b.controllerId < 0) {
+        double mx = b.x, my = b.y;
+        engine.receptionPoint(player, mx, my);
+        return Action{ActionType::Chase, RECEIVE_TASK_SCORE, nullptr, mx, my, ActionPurpose::Receive};
+    }
     double toPlayerDist = std::max(per.ballDist, 1.0);
     double approachDot = ballSpeed > 1.0
         ? (b.vx * (player.x - b.x) + b.vy * (player.y - b.y)) / (ballSpeed * toPlayerDist)

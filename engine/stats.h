@@ -295,6 +295,10 @@ class StatsCollector {
     void recordCarriedBallOverspeed() { carriedBallOverspeed++; }   // glued ball stepped beyond carrier + allowance (seed 437 0:59)
     void recordCarrierOverspeed() { carrierOverspeed++; }   // carrier BODY stepped beyond the ramped dash peak (round-23 arena 0:05)
     void recordGiftedPass() { giftedPasses++; }   // unforced ball threaded into an opponent already in the lane (round-23 "retard pass")
+    void recordPhantomDeflection() { phantomDeflections++; }
+    void recordReceiverBacksOff() { receiversBackingOff++; }
+    void recordPassIntoPresser() { passesIntoPresser++; }
+    void recordQuickTurnover() { quickTurnovers++; }
     void recordBallTeleport() { ballTeleports++; }   // loose ball's one-tick position jumped beyond any legal flight (seed 629 0:48)
     // Round-30: an offside award that RELOCATED the ball to the flagged player's
     // feet. awardOffsideFreeKick arms the set piece in the same tick, which
@@ -538,6 +542,10 @@ class StatsCollector {
     int carriedBallOverspeed = 0;
     int carrierOverspeed = 0;
     int giftedPasses = 0;
+    int phantomDeflections = 0;
+    int receiversBackingOff = 0;
+    int passesIntoPresser = 0;
+    int quickTurnovers = 0;
     int ballTeleports = 0;
     int ownCornerConcessions = 0;
     int goalsFromFreeKick = 0, goalsFromCorner = 0, goalsFromThrowIn = 0,

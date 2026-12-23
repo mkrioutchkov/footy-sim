@@ -10,6 +10,9 @@ SmallVector<Action, 48> PlayerAI::scorePass(const Perception& per) {
     // takes a touch (dribble/shield) or shoots a first-timer instead. Slow
     // receptions carry ~0 settle, so one-twos off a controlled ball survive.
     if (engine.inFirstTouch(p.id)) return r;
+    // Round-60: he takes it under control first. Men who cut a pass out were playing the next one in
+    // the same tick, usually to the other side: eight or more such pinballs a match.
+    if (!isGoalkeeper() && engine.state.clockMs - engine.runtime[p.id].controlStartMs < FIRST_TOUCH_PASS_MS) return r;
     double fd = fdFor(p.team);
     double ownGoalX = ownGoalXFor(p.team);
     double ownProgress = pitch::forwardProgress(p.x, p.team);

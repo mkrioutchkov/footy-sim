@@ -159,6 +159,55 @@ void GameEngine::applyBallPhysics(double s) {
 // 293px/s cross with a 1.1s lead THREE defenders plus a home runner all
 // overran to a phantom point 140px beyond where the ball actually died
 // (watched replay seed 107, the untouched FK cross that rolled in far post).
+// ══════════════════════════════════════════════════════════════════════════════
+// receptionPoint() — where the man a pass is meant for takes it
+// ══════════════════════════════════════════════════════════════════════════════
+// Round-60 (owner: "the receiver moves AWAY from the direction of the pass as he is receiving
+// it"). He used to run at ball + velocity * 0.2-0.7s. That is a point ahead of the ball while it is
+// far off and a point BEHIND THE RECEIVER for the last few metres, so three receptions in four were
+// taken backing away from the ball. He now picks a place on its path that he can reach in time:
+// the one that suits his stride, earlier if somebody else could get there first.
+void GameEngine::receptionPoint(const Player& r, double& outX, double& outY) {
+    const auto& b = state.ball;
+    double x = b.x, y = b.y, z = b.z, vx = b.vx, vy = b.vy, vz = b.vz;
+    const double dt = 0.05;
+    const double pace = std::max(36.0, SPEED_SPRINT * attrFactor(r.attrs.speed));
+    const bool inTheAir = pendingPass.active && (pendingPass.isCross || pendingPass.isLofted);
+    const double playableZ = inTheAir ? HEADER_REACH_Z : GROUND_MEET_MAX_Z;
+    double nearOpp = 1e9;
+    for (const auto& o : state.players)
+        if (isActiveOpponent(o, r.team)) nearOpp = std::min(nearOpp, dist(o.x, o.y, r.x, r.y));
+    const double waitCost = nearOpp < RECEIVE_PRESSED_DIST ? RECEIVE_PRESSED_COST : RECEIVE_WAIT_COST;
+    // The spot stands still while the ball travels. A spot that moved with him, or with the ball,
+    // carried him along: moveUnderMomentum adds the speed of the point it follows.
+    if (reception.toId != r.id || reception.fromId != b.lastToucherId)
+        reception = {r.id, b.lastToucherId, r.x + r.vx * RECEIVE_STRIDE_S, r.y + r.vy * RECEIVE_STRIDE_S};
+    double best = 1e9;
+    for (double t = 0.0; t <= RECEIVE_HORIZON_S; t += dt) {
+        const double d = dist(r.x, r.y, x, y);
+        if (z <= playableZ && d <= RECEIVE_REACH + pace * std::max(0.0, t - RECEIVE_REACT_S)) {
+            const double cost = dist(reception.aimX, reception.aimY, x, y) + waitCost * t;
+            if (cost < best) { best = cost; outX = x; outY = y; }
+        }
+        const bool airborne = z > 2.0;
+        const double f = std::pow(airborne ? BALL_AIR_DRAG : BALL_FRICTION, dt);
+        vx *= f; vy *= f;
+        x += vx * dt; y += vy * dt;
+        if (airborne || vz != 0.0) {
+            z += vz * dt;
+            vz -= GRAVITY * dt;
+            if (z <= 0.0) {
+                z = 0.0;
+                if (vz < -75.0) { vz *= -0.30; vx *= 0.70; vy *= 0.70; }
+                else vz = 0.0;
+            }
+        }
+    }
+    if (best > 1e8) { outX = x; outY = y; }   // out of his reach: run after where it ends up
+    outX = clamp(outX, PLAYER_R, PITCH_W - PLAYER_R);
+    outY = clamp(outY, PLAYER_R, PITCH_H - PLAYER_R);
+}
+
 void GameEngine::predictBallPos(double tAhead, double& outX, double& outY) const {
     const auto& b = state.ball;
     double x = b.x, y = b.y, z = b.z, vx = b.vx, vy = b.vy, vz = b.vz;

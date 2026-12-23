@@ -502,6 +502,9 @@ void PlayerAI::applyCarrierScoreBias(SmallVector<Action, 48>& a, const Perceptio
     int pc = per.pressureCount;
     bool carryLaunchZone = progress > PITCH_W * 0.42 && progress < PITCH_W * 0.78;
     bool hasGrassToCarry = per.nearestOpponentDist > 90.0 && pc == 0;
+    // Round-60: see GameEngine::longCarry.
+    const bool cornerPocket = std::min(player.x, PITCH_W - player.x) < CORNER_POCKET && std::min(player.y, PITCH_H - player.y) < CORNER_POCKET;
+    const double lookUp = cornerPocket ? 0.0 : LONG_CARRY_DRIBBLE_TAX * engine.longCarry(player.id);
     for (auto& x : a) {
         if (x.type == ActionType::Pass)    x.score += pc * 0.04;
         if (x.type == ActionType::Shoot)   x.score += pc * 0.03;
@@ -522,6 +525,7 @@ void PlayerAI::applyCarrierScoreBias(SmallVector<Action, 48>& a, const Perceptio
             x.score += spaceCarryRoleBonus();
         }
         applyTempoBrake(x, per, progress, tackleComing);
+        if (x.type == ActionType::Dribble) x.score -= lookUp;
     }
 }
 

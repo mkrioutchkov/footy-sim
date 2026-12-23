@@ -1225,51 +1225,10 @@ void GameEngine::updateOpenPlayPhase(double sdt, double sec) {
     }
     if (b.intendedReceiverId >= 0 && b.controllerId < 0) {
         Player* receiver = playerById(b.intendedReceiverId);
-        if (receiver) {
-            double ballSpeed = std::hypot(b.vx, b.vy);
-            double rx = b.x - receiver->x;
-            double ry = b.y - receiver->y;
-            double receiverDist = std::hypot(rx, ry);
-            double receiverSpeed = std::max(36.0, SPEED_SPRINT * attrFactor(receiver->attrs.speed));
-            // Round-26: this post-tick override rewrites the receiver's target to a
-            // near meet-early point EVERY tick, clobbering agent_defend's properly-
-            // led Chase aim (ball_pos + ball_vel*0.7). For a ball LED AHEAD of a
-            // forward run its nearer point pulls the receiver BACKWARD into the
-            // presser (owner's 0:03.4->0:05.18 seed-264 moment: pid8 abandoned a
-            // wing run, reversed 46px down the ball line, and was dispossessed at
-            // the standing reception). Gate the override OFF when the ball is
-            // aimed ahead of the receiver's own running direction AND he can reach
-            // the flight line before the ball arrives -- then agent_defend's lead
-            // target stands and he runs ONTO the ball. Meet-early is kept for
-            // backward/square balls and standing/relief receptions (dot<=0, or no
-            // genuine run), so round-25's patient-defending interception cost is
-            // not extended by a blanket removal.
-            bool letRunStand = false;
-            double recvSp = std::hypot(receiver->vx, receiver->vy);
-            if (ballSpeed > 40.0 && recvSp > 45.0) {
-                double flightT = clamp(receiverDist / std::max(ballSpeed, 1.0), 0.0, 1.2);
-                double aimX, aimY;
-                predictBallPos(flightT, aimX, aimY);   // drag/bounce-correct, not linear (overruns 100px+)
-                double toAimX = aimX - receiver->x, toAimY = aimY - receiver->y;
-                if (toAimX * receiver->vx + toAimY * receiver->vy > 0.0) {   // ball led ahead of the run
-                    double aimDist = std::hypot(toAimX, toAimY);
-                    if (aimDist / receiverSpeed <= flightT + 0.15) letRunStand = true;   // reaches the flight line in time
-                }
-            }
-            if (!letRunStand) {
-                double leadTime = clamp(receiverDist / receiverSpeed, 0.14, 0.46);
-                double maxLead = clamp(receiverDist * 0.72, 18.0, 74.0);
-                double leadDist = std::min(ballSpeed * leadTime, maxLead);
-                double targetX = b.x;
-                double targetY = b.y;
-                if (ballSpeed > 12.0) {
-                    targetX += (b.vx / ballSpeed) * leadDist;
-                    targetY += (b.vy / ballSpeed) * leadDist;
-                }
-                receiver->targetX = clamp(targetX, PLAYER_R, PITCH_W - PLAYER_R);
-                receiver->targetY = clamp(targetY, PLAYER_R, PITCH_H - PLAYER_R);
-            }
-        }
+        // Round-60: receptionPoint, the same spot his own agent runs to. TOMBSTONE: this used to aim
+        // a little ahead of the ball along its flight (Round-26 let a genuine run stand). Inside the
+        // last few metres that point lies BEHIND him, so he backed off as the ball came.
+        if (receiver) receptionPoint(*receiver, receiver->targetX, receiver->targetY);
     }
     updateControlledBall(sec);
     moveBallCarrier(sdt);
@@ -1307,8 +1266,51 @@ void GameEngine::updateOpenPlayPhase(double sdt, double sec) {
         && !phase.kickoffPhase && setPiece.placeBallAtMs <= 0.0) {
         stats.recordQualityFlag(QualityFlag::BallTeleport);
     }
+    flagOddities(jumpDist, expectedSpeed * sec);
     if (ballImpulseGraceTicks > 0) ballImpulseGraceTicks--;
     cacheBallState();
+}
+
+// Round-60: standing off a man and riding more tackles let him keep it for ever (carries of 8s+
+// went from 23 to 58 a match, most of them ambles of 30-50m with a defender walking backwards in
+// front). No single dial brought that back. Everything that gives him time fades with this instead:
+// he looks for the pass and takes a riskier one, the defender closes, the challenge bites again.
+double GameEngine::longCarry(int id) const {
+    if (carrierTracker.carryTrackerId != id) return 0.0;
+    return clamp((state.clockMs - carrierTracker.carryStartMs - LONG_CARRY_FROM_MS) / LONG_CARRY_BAND_MS, 0.0, 1.0);
+}
+
+// Round-60 (owner, of a shot that turned round in mid-air: "why don't we have quality flags to pick
+// this up?"). BallTeleport starts at 55px and ball_jump is muted after every kick or save, so a
+// keeper throwing the ball 3m sideways and back passed both.
+void GameEngine::flagOddities(double jumpDist, double flightDist) {
+    const auto& b = state.ball;
+    const bool inPlay = !setPiece.armed && !phase.kickoffPhase && setPiece.placeBallAtMs <= 0.0;
+    if (inPlay && prevControllerId < 0) {
+        const double v0 = std::hypot(prevBallVx, prevBallVy), v1 = std::hypot(b.vx, b.vy);
+        const bool turned = b.controllerId < 0 && v0 > 60.0 && v1 > 40.0
+            && prevBallVx * b.vx + prevBallVy * b.vy < FLAG_TURN_COS * v0 * v1;
+        const bool jumped = jumpDist > flightDist + FLAG_JUMP_SLACK;
+        if (jumped || turned) {
+            double nearest = 1e9;
+            for (const auto& q : state.players)
+                if (!q.sentOff) nearest = std::min({nearest, dist(q.x, q.y, b.x, b.y), dist(q.x, q.y, prevBallX, prevBallY)});
+            const bool onFrame = std::min(b.x, PITCH_W - b.x) < 16.0 && pitch::lateralFromCenter(b.y) < GOAL_W / 2.0 + 14.0;
+            if (jumped || (nearest > FLAG_TOUCH_DIST && !onFrame)) {
+                stats.recordQualityFlag(QualityFlag::PhantomDeflection);
+                if (passDebug) std::fprintf(stderr, "PHANTOM %s t=%.2f jump=%.0f nearest=%.0f v=%.0f->%.0f at %.0f,%.0f\n",
+                                            jumped ? "jump" : "turn", state.clockMs / 1000.0, jumpDist, nearest, v0, v1, b.x, b.y);
+            }
+        }
+    }
+    // The ball won and lost again inside three seconds, both in open play.
+    const Player* holder = playerById(b.controllerId);
+    if (!inPlay) possessionSpell = {};
+    else if (holder && (!possessionSpell.active || possessionSpell.team != holder->team)) {
+        if (possessionSpell.active && possessionSpell.won && state.clockMs - possessionSpell.sinceMs < FLAG_QUICK_TURNOVER_MS)
+            stats.recordQualityFlag(QualityFlag::QuickTurnover);
+        possessionSpell = {true, possessionSpell.active, holder->team, state.clockMs};
+    }
 }
 
 void GameEngine::tickAgents(double sdt, bool ic) {
