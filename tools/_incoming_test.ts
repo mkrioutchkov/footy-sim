@@ -37,11 +37,13 @@ const benchSlots = game.getTeamWithPlayers(teamId)!.players.filter(p => p.slot >
 for (const s of benchSlots.slice(0, 3)) market.listPlayer(teamId, s, 4_000_000);
 
 // ── marketTick never INSTANT-buys a human's listing (only AI-to-AI is instant) ──────────────────
-const listedNames = new Set(game.getTeamWithPlayers(teamId)!.players.filter(p => p.slot >= 11 && p.listed).map(p => p.name));
+// by id: names are random, and two men in one squad sharing one failed this now and then
+const listedIds = (db.prepare('SELECT id FROM players WHERE team_id = ? AND slot >= 11 AND listed = 1').all(teamId) as { id: number }[]).map(p => p.id);
+check(listedIds.length === 3, 'three bench players are listed');
 const ev = market.marketTick(leagueId);
 check(!ev.some(e => e.type === 'buy_listed' && e.from === game.getTeamWithPlayers(teamId)!.name), 'no AI instant-buys a human listing (no buy_listed FROM the human)');
-const stillMine = game.getTeamWithPlayers(teamId)!.players.filter(p => listedNames.has(p.name)).length;
-check(stillMine === listedNames.size, 'after one tick the human still owns every listed player (sales need the manager to accept)');
+const stillMine = listedIds.filter(id => (db.prepare('SELECT team_id FROM players WHERE id = ?').get(id) as { team_id: number }).team_id === teamId).length;
+check(stillMine === listedIds.length, 'after one tick the human still owns every listed player (sales need the manager to accept)');
 
 // ── set up a controlled incoming bid (an AI tables a pending offer for a human player) ───────────
 const target = game.getTeamWithPlayers(teamId)!.players.find(p => p.slot >= 11)!;
