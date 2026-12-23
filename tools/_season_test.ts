@@ -162,7 +162,7 @@ try {
   const vetClubId = finals[0].table[2].teamId;                          // a tier-1 club that stays up
   const vetId = Number((db.prepare('SELECT id FROM players WHERE team_id = ? ORDER BY id LIMIT 1').get(vetClubId) as { id: number }).id);
   db.prepare('UPDATE players SET age = 40 WHERE id = ?').run(vetId);    // ages to 41 → past RETIRE_AGE (37)
-  db.prepare("UPDATE players SET name = 'Award Senior', season_apps = 10, season_rating_sum = 82 WHERE team_id = ? AND slot = 0").run(humanTeamId);
+  db.prepare("UPDATE players SET name = 'Award Senior', age = 28, season_apps = 10, season_rating_sum = 82 WHERE team_id = ? AND slot = 0").run(humanTeamId);
   db.prepare("UPDATE players SET name = 'Award Junior', age = 19, season_apps = 8, season_rating_sum = 60 WHERE team_id = ? AND slot = 1").run(humanTeamId);
   const seniorId = Number((db.prepare("SELECT id FROM players WHERE team_id = ? AND slot = 0").get(humanTeamId) as { id: number }).id);
 
