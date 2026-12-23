@@ -165,23 +165,29 @@ void GameEngine::kickoff(Team t, double holdMs, bool walkIn) {
     pendingSave.active = false; // no stale dive carried across a restart
     advantage.active = false;   // a goal/half-time supersedes any pending advantage
     lastLooseOrigin = LooseOrigin::None;
+    corner.active = false;
     auto& b = state.ball;
-    b.x = HALF_X;
-    b.y = PITCH_H / 2;
     b.vx = b.vy = b.z = b.vz = 0;
     b.controllerId = -1;
     b.intendedReceiverId = -1;
     int takerId = stageKickoffFormation(t);
-    if (takerId >= 0) {
-        b.controllerId = takerId;
-        b.lastTouchTeam = t;
-        b.lastToucherId = takerId; lastRicochetMs = -1e9;   // genuine touch supersedes ricochet restart memory
-        runtime[takerId].controlStartMs = state.clockMs;   // Round-38: restart possession is fresh control — stamp for the panic-clear grace
+    // Round-62 (owner: "the kickoff looks weird"): after a goal the ball stays in the net until the
+    // beaten keeper has it, and he sends it back (updateKickoffPhase). It used to hop to the centre
+    // spot in the tick of the goal.
+    const bool ballReturns = walkIn && !arenaMode;
+    const Player* fetcher = ballReturns ? findGK(t) : nullptr;
+    restartWalk.startMs = state.clockMs;
+    restartWalk.takerId = takerId;
+    restartWalk.fetcherId = fetcher ? fetcher->id : -1;
+    if (ballReturns) {
+        restartWalk.ballX = b.x = b.x < HALF_X ? HOME_GOAL_X - GOAL_NET_DEPTH : AWAY_GOAL_X + GOAL_NET_DEPTH;
+        restartWalk.ballY = b.y = clamp(b.y, PITCH_H / 2.0 - GOAL_W / 2.0 + 6.0, PITCH_H / 2.0 + GOAL_W / 2.0 - 6.0);
+    } else {
+        spotKickoffBall(takerId);
     }
     // Post-goal walk-in: the formation above is now the TARGET. Send every dot
     // back to where it stood at the goal and let updateKickoffPhase stroll it to
-    // the spot over the hold (snapping exactly at the end). The ball stays dead on
-    // the centre spot; the taker walks up to it. Byte-identical at the tap.
+    // the spot over the hold (snapping exactly at the end).
     restartWalk.active = false;
     if (walkIn) {
         for (auto& p : state.players) {
@@ -212,18 +218,25 @@ void GameEngine::kickoff(Team t, double holdMs, bool walkIn) {
     }
     phase.kickoffPhase = true;
     phase.actionTimer = holdMs;
-    phase.lastKickoffMs = state.clockMs;
     setPiece.armed = false;
     setPiece.reason.clear();
-    // Record the restart so trace inspectors can tell a legitimate kickoff (ball
-    // to centre + 22-player reset + possession to the other team) from a bug.
-    // Without this, every kickoff (opening, post-goal, second-half) reads as a
-    // "phantom centre teleport" — it has been misdiagnosed as a bug three times.
-    emitEvent("kickoff", HALF_X, PITCH_H / 2.0, b.controllerId, -1, /*traceOnly=*/true);
+}
+
+// The ball on the centre spot, at the taker's feet.
+void GameEngine::spotKickoffBall(int takerId) {
+    auto& b = state.ball;
+    b.x = HALF_X;
+    b.y = PITCH_H / 2;
+    b.vx = b.vy = b.z = b.vz = 0;
+    if (takerId < 0) return;
+    b.controllerId = takerId;
+    b.lastTouchTeam = state.players[takerId].team;
+    b.lastToucherId = takerId; lastRicochetMs = -1e9;   // genuine touch supersedes ricochet restart memory
+    runtime[takerId].controlStartMs = state.clockMs;   // Round-38: restart possession is fresh control — stamp for the panic-clear grace
 }
 
 // Stage every player for a kick-off by `t` and return the taker's id (-1 if the
-// kicking side has no available CF). Split out of kickoff() so the HALF-TIME
+// kicking side has nobody left). Split out of kickoff() so the HALF-TIME
 // interval can pre-compute the exact H2 formation the restart will snap to and
 // walk the dots there over the break instead of playing on through the whistle.
 // Position-only: no ball, timer or phase state is touched here.
@@ -234,23 +247,47 @@ int GameEngine::stageKickoffFormation(Team t) {
             continue;
         }
         double margin = (p.team == t) ? 30.0 : 45.0;
-        p.x = p.team == Team::Home
-                  ? clamp(p.homeX, 25.0, HALF_X - margin)
-                  : clamp(p.homeX, HALF_X + margin, PITCH_W - 25.0);
+        if (arenaMode || p.role == Role::GK) {
+            p.x = p.team == Team::Home
+                      ? clamp(p.homeX, 25.0, HALF_X - margin)
+                      : clamp(p.homeX, HALF_X + margin, PITCH_W - 25.0);
+        } else {
+            // Round-62: a side kicks off with its lines close together and up behind the ball. The clamp
+            // above left both back fours on their home spots, 17 m from goal and 35 m from the ball.
+            const double fdp = fdFor(p.team), og = ownGoalXFor(p.team);
+            p.x = og + fdp * std::min(KICKOFF_DEPTH_BASE + KICKOFF_DEPTH_SCALE * (p.homeX - og) * fdp, HALF_X - margin);
+        }
         p.y = p.homeY;
         p.targetX = p.x;
         p.targetY = p.y;
         p.vx = p.vy = 0;
     }
-    int takerId = -1;
-    for (auto& p : state.players) {
-        if (p.team == t && p.role == Role::CF && !p.sentOff) {
-            p.x = HALF_X;
-            p.y = PITCH_H / 2;
-            p.targetX = p.x;
-            p.targetY = p.y;
-            takerId = p.id;
-            break;
+    // The taker: the forward who plays nearest the middle, or with no forward left the highest man.
+    Player* taker = nullptr;
+    const auto rank = [](const Player& p) {
+        return (p.role == Role::CF ? 0.0 : 2000.0 - (p.homeX - ownGoalXFor(p.team)) * fdFor(p.team)) + 0.5 * std::abs(p.homeY - PITCH_H / 2.0);
+    };
+    for (auto& p : state.players)
+        if (p.team == t && p.role != Role::GK && !p.sentOff && (!taker || rank(p) < rank(*taker))) taker = &p;
+    const int takerId = taker ? taker->id : -1;
+    if (taker) {
+        taker->x = taker->targetX = HALF_X;
+        taker->y = taker->targetY = PITCH_H / 2;
+    }
+    // Round-62: nobody else in the circle. The partner goes out along the halfway line, a midfielder
+    // straight back and off the middle: two of them stood in the taker's way and the tap hit one.
+    if (!arenaMode) {
+        for (auto& p : state.players) {
+            if (p.id == takerId || p.role == Role::GK || p.sentOff) continue;
+            const double dy = p.y - PITCH_H / 2.0, fdp = fdFor(p.team);
+            if (std::hypot(p.x - HALF_X, dy) >= KICKOFF_CLEAR_R) continue;
+            if (p.role == Role::CF && p.team == t) {
+                const bool below = dy > 0 || (dy == 0 && taker && taker->homeY < PITCH_H / 2.0);
+                p.y = p.targetY = PITCH_H / 2.0 + (below ? 1.0 : -1.0) * KICKOFF_PARTNER_SIDE;
+            } else if (p.role != Role::CF) {   // their forwards: the Law 8 block below
+                p.x = p.targetX = HALF_X - fdp * KICKOFF_MID_BACK;
+                if (std::abs(dy) < 20.0) p.y = p.targetY = PITCH_H / 2.0 + fdp * KICKOFF_MID_SIDE;
+            }
         }
     }
     // Round-23 (arena reaudit): stage the lone defender at the legal 10-yard
@@ -605,7 +642,7 @@ void GameEngine::fixedUpdateTick(double sdt) {
             phase.announcedAddedMin = 0;
             if (phase.half == 1) {
                 phase.half = 2;
-                phase.halfTimePause = 5000; // a visible break, not a real 15min
+                phase.halfTimePause = HALF_TIME_MS;
                 // Law: the team that did NOT kick off the match starts H2.
                 phase.nextKickoffTeam = phase.matchKickoffTeam == Team::Home ? Team::Away : Team::Home;
                 // Round-27 COMMIT 10 (owner 17:59 "stuck incident then goes to
@@ -1066,6 +1103,8 @@ void GameEngine::halfTimeWalk(double sdt) {
     double sec = sdt / 1000.0;
     double remainMs = std::max(sdt, phase.halfTimePause);
     double frac = clamp(sdt / remainMs, 0.0, 1.0);
+    state.ball.x += (HALF_X - state.ball.x) * frac;   // Round-62: and the ball goes with them
+    state.ball.y += (PITCH_H / 2.0 - state.ball.y) * frac;
     for (auto& p : state.players) {
         if (p.sentOff) continue;
         double dx = restartWalk.targetX[p.id] - p.x, dy = restartWalk.targetY[p.id] - p.y;
@@ -1081,6 +1120,13 @@ void GameEngine::halfTimeWalk(double sdt) {
 
 void GameEngine::updateKickoffPhase(double sdt) {
     phase.actionTimer -= sdt;
+    if (restartWalk.active && !arenaMode) {   // Round-62: out of the net and back to the middle
+        const double u = clamp((state.clockMs - restartWalk.startMs - GOAL_BALL_LEAVES_MS) / GOAL_BALL_RETURN_MS, 0.0, 1.0);
+        const double e = u * u * (3.0 - 2.0 * u);
+        state.ball.x = lerp(restartWalk.ballX, HALF_X, e);
+        state.ball.y = lerp(restartWalk.ballY, PITCH_H / 2.0, e);
+        state.ball.z = GOAL_BALL_RETURN_Z * 4.0 * u * (1.0 - u);
+    }
     // Post-goal walk-in: stroll each dot toward its formation spot over the
     // remaining hold (lerp-to-arrive, so the per-tick step is small and eases to
     // zero — never the 80px teleport of the old snap). Deterministic drift only.
@@ -1091,11 +1137,17 @@ void GameEngine::updateKickoffPhase(double sdt) {
         // With the whole hold ahead the early steps are a few px (never a slide),
         // easing to zero as the dot settles onto its spot exactly at the snap.
         double frac = clamp(sdt / remainMs, 0.0, 1.0);
-        double elapsed = state.clockMs - phase.lastKickoffMs;
+        double elapsed = state.clockMs - restartWalk.startMs;
         for (auto& p : state.players) {
             if (p.sentOff) continue;
             double dx = restartWalk.targetX[p.id] - p.x, dy = restartWalk.targetY[p.id] - p.y;
             double stepX = dx * frac, stepY = dy * frac;
+            if (p.id == restartWalk.fetcherId && elapsed < GOAL_BALL_LEAVES_MS) {   // the beaten keeper: the ball first
+                dx = restartWalk.ballX + (restartWalk.ballX < HALF_X ? 12.0 : -12.0) - p.x;
+                dy = restartWalk.ballY - p.y;
+                stepX = dx * clamp(sdt / std::max(sdt, GOAL_KEEPER_AT_BALL_MS - elapsed), 0.0, 1.0);
+                stepY = dy * clamp(sdt / std::max(sdt, GOAL_KEEPER_AT_BALL_MS - elapsed), 0.0, 1.0);
+            }
             // Round-34: the lerp's opening pace is distance/hold, so a dot 80m
             // from his spot LAUNCHED at 8.3 m/s and, with the sway on top,
             // peaked at 13.75 m/s — 49 km/h, half again the human world record,
@@ -1124,8 +1176,11 @@ void GameEngine::updateKickoffPhase(double sdt) {
                 double cx = (p.x < HALF_X) ? 0.0 : PITCH_W;
                 double cy = (p.y < PITCH_H / 2.0) ? 0.0 : PITCH_H;
                 p.facing = std::atan2(cy - p.y, cx - p.x);
-            } else if (std::hypot(dx, dy) > 2.0) {
+            } else if (std::hypot(dx, dy) > KICKOFF_SETTLED_DIST) {
                 p.facing = std::atan2(dy, dx);
+            } else {   // Round-62: he is there, he turns to the ball
+                const double off = std::atan2(state.ball.y - p.y, state.ball.x - p.x) - p.facing;
+                p.facing += clamp(std::atan2(std::sin(off), std::cos(off)), -KICKOFF_TURN_STEP, KICKOFF_TURN_STEP);
             }
         }
     }
@@ -1150,14 +1205,26 @@ void GameEngine::updateKickoffPhase(double sdt) {
                 p.vx = p.vy = 0;
             }
             restartWalk.active = false;
+            spotKickoffBall(restartWalk.takerId);
         }
         phase.kickoffPhase = false;
+        // Round-62: the kick-off is this moment, for the event log and for whoever asks how long ago it
+        // was. Both used to say the moment of the goal, 17s earlier.
+        phase.lastKickoffMs = state.clockMs;
+        // Record the restart so trace inspectors can tell a legitimate kickoff (ball
+        // to centre + 22-player reset + possession to the other team) from a bug.
+        // Without this, every kickoff (opening, post-goal, second-half) reads as a
+        // "phantom centre teleport" — it has been misdiagnosed as a bug three times.
+        emitEvent("kickoff", HALF_X, PITCH_H / 2.0, state.ball.controllerId, -1, /*traceOnly=*/true);
         kickoffTap();
     }
     cacheBallState();
 }
 
 void GameEngine::updateOpenPlayPhase(double sdt, double sec) {
+    // A corner is over once somebody has touched it (or it was played short, or nobody got there).
+    if (corner.active && (corner.kickMs < 0.0 || state.ball.controllerId >= 0 || state.ball.lastToucherId != corner.takerId
+                          || state.clockMs - corner.kickMs > CORNER_LIVE_MS)) corner.active = false;
     sampleVelocityOrigins();
     auto& b = state.ball;
     if (b.controllerId >= 0) runtime[b.controllerId].duel.contestBlockedUntil = 0;
@@ -1311,6 +1378,33 @@ void GameEngine::flagOddities(double jumpDist, double flightDist) {
             stats.recordQualityFlag(QualityFlag::QuickTurnover);
         possessionSpell = {true, possessionSpell.active, holder->team, state.clockMs};
     }
+    if (kickoffPassTo >= 0 && holder) {
+        if (holder->id != kickoffPassTo && holder->team == state.players[kickoffPassTo].team)
+            stats.recordQualityFlag(QualityFlag::KickoffMisdirected);
+        kickoffPassTo = -1;
+    }
+    // Round-62 (owner, 0:47: "why are 10 and 11 blue positioned there?").
+    if (arenaMode || (inPlay && !holder)) return;   // a pass between two of them does not stop the clock
+    const Team idle = holder && holder->team == Team::Home ? Team::Away : Team::Home;
+    const double fd = fdFor(idle);
+    const bool pinned = inPlay && (b.x - HALF_X) * fd < 0.0;
+    const double line = pinned ? offsideLineFor(idle) : 0.0;
+    for (const auto& q : state.players) {
+        double& ms = forwardPastLineMs[q.id];
+        const bool past = pinned && q.team == idle && q.role == Role::CF && !q.sentOff
+            && (q.x - HALF_X) * fd > 0.0 && (q.x - line) * fd > FLAG_FORWARD_PAST_LINE;
+        if (past && ms < FLAG_FORWARD_LEFT_MS && ms + FIXED_DT >= FLAG_FORWARD_LEFT_MS)
+            stats.recordQualityFlag(QualityFlag::ForwardLeftOffside);
+        ms = past ? ms + FIXED_DT : 0.0;
+    }
+}
+
+void GameEngine::flagStaticCorner(const Player& taker) {
+    int running = 0;   // at goal: men who wait shove each other about, and that is fast but goes nowhere
+    for (const auto& p : state.players)
+        if (p.team == taker.team && p.id != taker.id && p.role != Role::GK && !p.sentOff
+            && std::abs(p.x - goalXFor(taker.team)) < 230.0 && p.vx * fdFor(p.team) > FLAG_CORNER_RUN_SPEED) running++;
+    if (running < FLAG_CORNER_RUNNERS) stats.recordQualityFlag(QualityFlag::StaticCorner);
 }
 
 void GameEngine::tickAgents(double sdt, bool ic) {
@@ -1598,6 +1692,8 @@ void GameEngine::runSetPieceChoreography(Team spTeam, double sdt, double sec)
         }
     }
 
+    if (setPiece.type != SetPiece::Corner || arenaMode) corner.active = false;
+    else if (!corner.active || corner.takerId != setPiece.takerId || corner.kickMs >= 0.0) planCorner();
     tickAgents(sdt, false);
     // Restart choreography is AUTHORITATIVE: run it after tickAgents so the
     // corner/FK/throw shape targets stand. It used to run before — each
@@ -2002,6 +2098,8 @@ void GameEngine::driveRestartApproach(double sdt, double sec)
             }
         }
     }
+
+    if (setPiece.takerArrived && setPiece.type == SetPiece::Corner && cornerHeld()) phase.actionTimer = CORNER_GO_MS;
 
     // Gate release on rough compliance: extend in 250ms steps (max ~1.2s;
     // penalties get longer — Law 14 is scenario-guarded to zero violations)

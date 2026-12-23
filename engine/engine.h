@@ -388,6 +388,8 @@ private:
     // rather than loose among the match-state members.
     struct RestartWalk {
         bool active = false;
+        double startMs = 0.0, ballX = 0.0, ballY = 0.0;   // Round-62: the ball lies in the net, the beaten keeper fetches it
+        int takerId = -1, fetcherId = -1;
         int scorerId = -1;                  // wheels away to celebrate; -1 at half time
         double presentMs = 0.0;
         // Round-34: per-dot ceiling on the walk-in step, captured when the walk is
@@ -595,6 +597,21 @@ private:
         std::string reason;
     };
 
+    // Round-62: a corner is planned once and played out (engine_corner.cpp).
+    enum class CornerJob : uint8_t { None, Taker, Runner, Edge, Short, Rest, Zone, Marker, EdgeGuard, ShortCover, Outlet };
+    struct CornerPlan {
+        bool active = false;
+        Team team = Team::Home;
+        int takerId = -1, targetId = -1;   // the man it is aimed at, once it is kicked
+        int zoneToBallId = -1;             // the man of the six-yard line who goes for it
+        double nearSign = 1.0;             // which side the flag is on
+        double readyAtMs = -1.0, goMs = -1.0, kickMs = -1.0, dropX = 0.0, dropY = 0.0;
+        std::array<CornerJob, 22> job = {};
+        std::array<double, 22> x = {}, y = {}, runX = {}, runY = {};   // where he waits, where his run ends
+        std::array<int, 22> manId = {};                                // whom a Marker has
+        std::array<int, CORNER_RUNS> aim = {-1, -1, -1, -1, -1};       // the runner of each run
+    };
+
     // A played advantage: the ref waved a foul on because the fouled side kept the
     // ball. If they LOSE it to the offending team within the window, the ref brings
     // the free kick BACK to the foul spot (real-ref recall); otherwise it stands.
@@ -783,6 +800,7 @@ private:
     // second-half kickoffs use the short default; a post-goal kickoff passes a
     // longer hold (the celebration-and-reset breather).
     void kickoff(Team t, double holdMs = 1500.0, bool walkIn = false);
+    void spotKickoffBall(int takerId);
     void applyDirectiveEntry(const TimelineEntry& e);   // §1.3: shared timeline+live-inject entry apply (team-scoped)
     void applyLiveCommands();   // §1.3b: drain liveCommandQueue (atMs<=clock) via applyDirectiveEntry (per-team)
     [[nodiscard]] Player* playerById(int id);
@@ -813,6 +831,13 @@ private:
     double nextTacticalAuditMs = 0;
     MatchPhase phase;
     RestartWalk restartWalk;
+    CornerPlan corner;
+    void planCorner();
+    [[nodiscard]] bool cornerTarget(const Player& p, double& x, double& y) const;
+    [[nodiscard]] bool cornerSprint(const Player& p) const;
+    bool cornerHeld();
+    [[nodiscard]] int cornerAim(double roll) const;
+    bool deliverPlannedCorner(Player& holder, double roll);
     // Round-30: per-team clock at which the next tired-legs change may be
     // considered (the manager window). Injuries bypass it.
     std::array<double, 2> nextSubWindowMs = {0.0, 0.0};
@@ -1184,7 +1209,7 @@ private:
 
     void placeBallForRelease(Player& kicker, double dx, double dy, double maxOffset=CONTROL_DIST+BALL_R+4.0);
     void passBallTo(Player& f, Player& t);
-    void applyWhipDelivery(double dist, double speed, double goalX, double curlMin, double curlRange, const Player* crosser = nullptr);
+    void applyWhipDelivery(double dist, double speed, double goalX, double curlMin, double curlRange, const Player* crosser = nullptr, double flightS = 0.0);
     bool passBallTo(Player& f, Player& t, bool throughBall, bool lob, const PassSelectionAudit* selectionAudit, bool secure = false);
     void forcePassTo(Player& f, Player& t, const PassSelectionAudit*);
     // Round-29: one pass grader for every forced-release exit path (and the
@@ -1299,8 +1324,12 @@ private:
     void receptionPoint(const Player& r, double& outX, double& outY);
     struct Reception { int toId = -1, fromId = -1; double aimX = 0.0, aimY = 0.0; } reception;
     // Round-61: the last pass, and how many in a row before it went straight back between the same two.
-    struct Rally { int fromId = -1, toId = -1, returns = 0; } rally;
+    struct Rally { int fromId = -1, toId = -1, returns = 0; } rally, rallyBefore;   // rallyBefore: without the pass now on its way
+    void countRally(int fromId, int toId);
     void flagOddities(double jumpDist, double flightDist);
+    std::array<double, 22> forwardPastLineMs = {};   // Round-62: how long each forward has stood beyond the last defender
+    int kickoffPassTo = -1;                          // Round-62: whom the kick-off is meant for, until somebody has it
+    void flagStaticCorner(const Player& taker);
     double longCarry(int id) const;   // Round-60: 0..1, how overdue the man on the ball is
     struct PossessionSpell { bool active = false, won = false; Team team = Team::Home; double sinceMs = 0.0; } possessionSpell;
     bool checkGoal();

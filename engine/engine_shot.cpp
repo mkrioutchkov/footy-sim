@@ -288,6 +288,12 @@ void GameEngine::shootBall(Player& s, const ShotSelectionAudit* selectionAudit,
         aimedPost = postSide * GOAL_W * (0.34 + accuracy * 0.06);
         executionError *= 0.42;
     }
+    // Round-62: a header is steered, not struck. It had a foot shot's pace and aim, so headed goals flew
+    // in at 34-43 m/s.
+    if (headerFinish) {
+        aimedPost = postRoll * GOAL_W * HEADER_SHOT_AIM;
+        executionError = HEADER_SHOT_SPREAD + pressureCount * HEADER_SHOT_SPREAD_PRESSURE;
+    }
     double goalY = goalCenterY + aimedPost + (rng.random() + rng.random() - 1.0) * executionError;
     if (acuteGeometry) {
         double nearPostSide = s.y < goalCenterY ? -1.0 : 1.0;
@@ -297,6 +303,13 @@ void GameEngine::shootBall(Player& s, const ShotSelectionAudit* selectionAudit,
     double missMargin = (directFreeKickShot || penaltyKick)
                             ? clamp(5.0 + shotDistance * 0.012 + laneBlockers * 2.0, 7.0, 12.0)
                             : clamp(9.0 + shotDistance * 0.030 + pressureCount * 3.0 + laneBlockers * 3.0, 14.0, 24.0);
+    if (headerFinish) {
+        missMargin = HEADER_SHOT_MISS;
+        // One aimed at the post itself goes wide of it, or every third header hit the frame.
+        const double off = goalY - goalCenterY;
+        if (std::abs(off) > GOAL_W / 2.0 - 1.5 && std::abs(off) < GOAL_W / 2.0 + 9.0)
+            goalY = goalCenterY + (off < 0.0 ? -1.0 : 1.0) * (GOAL_W / 2.0 + 9.0);
+    }
     goalY = clamp(goalY, goalCenterY - GOAL_W / 2.0 - missMargin, goalCenterY + GOAL_W / 2.0 + missMargin);
     double dx = gx - s.x, dy = goalY - s.y;
     double d = std::hypot(dx, dy);
@@ -313,6 +326,7 @@ void GameEngine::shootBall(Player& s, const ShotSelectionAudit* selectionAudit,
     else if (shotType == 4)
         speed = clamp(shotDistance * 1.25, 205.0, 300.0); // chip: gentle, judged pace
     speed = clamp(speed, 185.0, 455.0);                   // stay inside the keeper-model's anchored band
+    if (headerFinish) speed = HEADER_SHOT_SPEED + accuracy * HEADER_SHOT_SPEED_SKILL;
     auto& b = state.ball;
     b.controllerId = -1;
     placeBallForRelease(s, dx, dy);
@@ -385,6 +399,18 @@ void GameEngine::shootBall(Player& s, const ShotSelectionAudit* selectionAudit,
     // visually"). The ball leaves the boot where it was met; grounded
     // strikes are unchanged (z was already 0).
     b.z = clamp(b.z, 0.0, HEADER_REACH_Z);
+    if (headerFinish) {
+        // Its height is set for the plane the frame is checked in, a stride before the line, from where
+        // the ball is and with the drag on the way: under the bar, or clearly over it. If that takes a
+        // loop he puts it down instead, and it bounces on the way.
+        const double px = gx - fdFor(s.team) * (BALL_R + 2.0) - b.x, py = goalY - b.y, pd = std::max(1.0, std::hypot(px, py));
+        driveBall(b, px, py, pd, speed);
+        const double drag = -std::log(BALL_AIR_DRAG);
+        const double tLine = std::max(0.1, -std::log(1.0 - std::min(0.9, drag * pd / speed)) / drag);
+        const double r = rng.random(), under = 1.0 - HEADER_SHOT_OVER;
+        loft = landOnTargetVz(tLine, tLine, (r < under ? 3.0 + r / under * 13.0 : 38.0 + (r - under) * 60.0) - b.z);
+        if (r < under) loft = std::min(loft, std::sqrt(2.0 * GRAVITY * std::max(1.0, HEADER_SHOT_APEX - b.z)));
+    }
     b.vz = loft;
     // Direct free kick with a wall: CHIP it over, don't blast it through.
     // The old vz=speed*0.50 was tuned for ~470px/s shots; with realistic

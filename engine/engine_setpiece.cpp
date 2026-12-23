@@ -43,9 +43,16 @@ void GameEngine::kickoffTap() {
             double perp = std::hypot(o.x - holder->x - tt * dx, o.y - holder->y - tt * dy);
             if (perp < 34.0 && tt > 0.05) laneBlocked = true;
         }
+        // Round-62: nor into the back of a team-mate standing in the way: he, not the man it was meant
+        // for, took a good part of the kick-offs.
+        for (auto& o : state.players) {
+            if (o.team != holder->team || o.id == holder->id || o.id == t.id || o.sentOff) continue;
+            double tt = clamp(((o.x - holder->x) * dx + (o.y - holder->y) * dy) / ls, 0.0, 1.0);
+            if (tt > 0.05 && tt < 0.98 && std::hypot(o.x - holder->x - tt * dx, o.y - holder->y - tt * dy) < KICKOFF_MATE_LANE) laneBlocked = true;
+        }
         if (laneBlocked || nearOpp < 40.0) continue; // never thread it past a marker / to a marked man
         double backward = (holder->x - t.x) * fd;    // + = toward own goal (the safe ball)
-        double score = nearOpp + std::max(0.0, backward) * 0.5 - d * 0.25;
+        double score = std::min(nearOpp, KICKOFF_ROOM_CAP) + clamp(backward, 0.0, KICKOFF_BACK_CAP) * 0.5 - d * 0.25;
         if (score > bestScore) {
             bestScore = score;
             best = &t;
@@ -89,6 +96,7 @@ void GameEngine::kickoffTap() {
     blockReboundFor(holder->id, 650);
     b.z = 0;
     b.vz = 0;
+    kickoffPassTo = target.id;
     beginTrackedPass(*holder, target);
 }
 
@@ -461,6 +469,8 @@ void GameEngine::releaseCornerKick(Player& holder) {
             return;
         }
     }
+    if (!arenaMode) flagStaticCorner(holder);
+    if (deliverPlannedCorner(holder, cornerRoll)) return;   // Round-62: 11v11. Below is the arena's.
     SmallVector<RatedTarget, 11> targets;
     for (auto& p : state.players) {
         if (p.team != holder.team || p.id == holder.id || p.role == Role::GK || p.sentOff) continue;

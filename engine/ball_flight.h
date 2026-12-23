@@ -74,6 +74,26 @@ inline void driveBall(Ball& b, double dirX, double dirY, double dirLen, double s
     b.vy = dirY / dirLen * speed;
 }
 
+// Turn and scale the launch so that the ball is over (tx, ty) after `seconds` in the air: applyBallPhysics'
+// curl and air drag, without bodies or wind. A corner aimed by angle alone landed up to 7 m off.
+inline void aimFlightAt(Ball& b, double tx, double ty, double seconds) {
+    constexpr double dt = FIXED_DT / 1000.0;
+    const double air = std::pow(BALL_AIR_DRAG, dt), spin = std::pow(0.55, dt);
+    for (int pass = 0; pass < 4; ++pass) {
+        Ball f = b;
+        for (double t = 0.0; t < seconds; t += dt) {
+            rotateBallVelocity(f, f.curl * dt);
+            f.curl *= spin;
+            const double v = std::hypot(f.vx, f.vy);
+            scaleBallSpeed(f, air * (v > 180.0 ? 1.0 - clamp((v - 180.0) / 900.0, 0.0, 0.14) * dt : 1.0));
+            f.x += f.vx * dt;
+            f.y += f.vy * dt;
+        }
+        rotateBallVelocity(b, std::atan2(ty - b.y, tx - b.x) - std::atan2(f.y - b.y, f.x - b.x));
+        scaleBallSpeed(b, std::hypot(tx - b.x, ty - b.y) / std::max(1.0, std::hypot(f.x - b.x, f.y - b.y)));
+    }
+}
+
 // ── Range <-> launch speed for a driven ball ──
 // NOTE: driveBall normalises the direction and DISCARDS dirLen, so a caller
 // that "aims at a point" only ever sets the DIRECTION — the distance travelled

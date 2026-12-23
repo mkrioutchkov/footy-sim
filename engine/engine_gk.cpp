@@ -527,7 +527,7 @@ void GameEngine::tryGKSave() {
     // did the saving and a shot from 18m went in more often than one from 9m.
     double hand = 0.6 * positioning + 0.4 * speedSkill;
     double flight = std::max(0.0, dToGoal - std::abs(gk->x - goalX)) / std::max(std::abs(b.vx), 1.0);   // seconds until it reaches his depth
-    double react = clamp((flight - GK_REACT_T0) / (GK_REACT_T1 - GK_REACT_T0), 0.0, 1.0);
+    double react = clamp((flight * (shot.header ? HEADER_KEEPER_READ : 1.0) - GK_REACT_T0) / (GK_REACT_T1 - GK_REACT_T0), 0.0, 1.0);
     double reach = GK_STAND_REACH + (GK_MAX_DIVE_BASE + hand * GK_MAX_DIVE_SKILL) * react;
     double height = std::max(0.0, b.z + b.vz * flight - 0.5 * GRAVITY * flight * flight);
     double zCost = std::max(0.0, height - GK_STAND_Z) * GK_Z_WEIGHT;         // top-corner tax
@@ -690,7 +690,7 @@ void GameEngine::applySaveOutcome(Player& gk, int shooterId, double reach) {
     bool punch = !canHandle || gkPressured || speed > 320.0;
     if (punch) emitEvent("gk_punch", gk.x, gk.y, gk.id);
     double clearSpeed = punch
-        ? speed * agentFor(gk)->punchPower()
+        ? PUNCH_SPEED * agentFor(gk)->punchPower()   // Round-62
         : speed * (0.20 + rng.random() * 0.25);
     if (punch) {
         double punchDir = 0.9 + (rng.random() - 0.5) * 0.5;
@@ -701,7 +701,7 @@ void GameEngine::applySaveOutcome(Player& gk, int shooterId, double reach) {
         // Always punched to the dive side — the old formula sent left-side
         // dives back ACROSS the goal mouth.
         b.vy = diveSide * std::abs(std::sin(punchDir)) * clearSpeed * 0.9;
-        b.z = 6; b.vz = clearSpeed * 0.30;
+        b.z = 14; b.vz = PUNCH_VZ;
     } else {
         // Parry continues the shot's journey, pushed wide on the dive side.
         double inAng = std::atan2(b.vy, b.vx);
@@ -778,12 +778,12 @@ void GameEngine::resolveCrossClaim(Player& gk, double claimD) {
     if (doPunch) {                                             // PUNCH → long + WIDE, dive-side
         emitEvent("gk_punch", gk.x, gk.y, gk.id);
         stats.recordClaimPunch();
-        double clearSpeed = std::max(speed, 260.0) * agentFor(gk)->punchPower();
+        double clearSpeed = PUNCH_SPEED * agentFor(gk)->punchPower();   // Round-62
         // DRAW #3 — punch direction (only inside the punch branch).
         double punchDir = 0.9 + (rng.random() - 0.5) * 0.5;
         b.vx = fieldDir * std::cos(punchDir) * clearSpeed;     // up the pitch, never goalward
         b.vy = diveSide * std::abs(std::sin(punchDir)) * clearSpeed * 0.9;  // to the dive side
-        b.z = 6; b.vz = clearSpeed * 0.30;
+        b.z = 20; b.vz = PUNCH_VZ;
         b.curl = 0;
         b.intendedReceiverId = -1;
         b.lastTouchTeam = gk.team; b.lastToucherId = gk.id; lastRicochetMs = -1e9;   // genuine touch supersedes ricochet restart memory

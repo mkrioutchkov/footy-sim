@@ -862,12 +862,29 @@ function boot(D, opts = {}) {
   const LAB={}; let labWall=0, labMs=-1, pausedAt=-1e9;         // per man: how far his label is open, and which side of him it is on
   const smooth=(a,b,x)=>{ const k=Math.max(0,Math.min(1,(x-a)/(b-a))); return k*k*(3-2*k); };
   function pill(x,y,w,h,edge,alpha){ ctx.beginPath(); ctx.roundRect(x,y,w,h,h/2); ctx.fillStyle=`rgba(8,13,10,${(0.86*alpha).toFixed(3)})`; ctx.fill(); ctx.lineWidth=1.1*labU; ctx.strokeStyle=edge; ctx.globalAlpha=alpha; ctx.stroke(); ctx.globalAlpha=1; }
+  // From the whistle for a corner, a penalty, a goal or half time until the ball is played again nobody acts
+  // on his instructions, and at a corner the labels covered half the men in the box. So they fade out.
+  const DEAD_BALL=new Set(['corner','penalty','goal','half_time']), LABELS_BACK_MS=2000;
+  const NOBODY_PLAYED=new Set(['foul','offside','handball','advantage','yellow','red','sub','injury','added_time','assist','full_time']);
+  function ballIsDead(ms){
+    let lo=0,hi=EV.length; while(lo<hi){ const m=(lo+hi)>>1; if(EV[m].t<=ms) lo=m+1; else hi=m; }
+    let played=false;
+    for(let i=lo-1;i>=0;i--){
+      if(DEAD_BALL.has(EV[i].type)) return true;
+      if(NOBODY_PLAYED.has(EV[i].type)) continue;
+      if(played||ms-EV[i].t>LABELS_BACK_MS) return false;      // it has been in play for a while
+      played=true;
+    }
+    return true;      // before the kick-off
+  }
+  let labA=1;
   // Every man with an instruction carries its icon. The words open up where the play is, when the order is
   // new, and for everybody while the match is paused; where two would collide the nearer the ball keeps his.
   function drawOrders(ms,ballX,ballY){
     const wall=performance.now(), jump=!playing||Math.abs(ms-labMs)>400, ease=jump?1:1-Math.exp(-(wall-labWall)/110);
     labWall=wall; labMs=ms;
-    const men = showTactics ? ordersAt(ms).men : NO_ORDERS.men, R=Math.max(6,S*10.5), h=15*labU, font=`600 ${(9.6*labU).toFixed(1)}px ui-sans-serif,system-ui,sans-serif`;
+    labA+=((ballIsDead(ms)?0:1)-labA)*ease;
+    const told = (showTactics ? ordersAt(ms) : NO_ORDERS).men, men = labA>0.02 ? told : NO_ORDERS.men, R=Math.max(6,S*10.5), h=15*labU, font=`600 ${(9.6*labU).toFixed(1)}px ui-sans-serif,system-ui,sans-serif`;
     const list=[];
     for(const [pid,orders] of men){
       const o=orders.find(q=>MAN_KIND[q.kind][2]); if(!o||isNaN(AT_X[pid])) continue;
@@ -893,22 +910,24 @@ function boot(D, opts = {}) {
       placed.push(b);
       // who he is marking, or looking for
       if(aim>=0){
-        const tx=AT_X[aim], ty=AT_Y[aim], l=Math.hypot(tx-x,ty-y)||1, ux=(tx-x)/l, uy=(ty-y)/l, a=0.3+0.5*L.open;
+        const tx=AT_X[aim], ty=AT_Y[aim], l=Math.hypot(tx-x,ty-y)||1, ux=(tx-x)/l, uy=(ty-y)/l, a=(0.3+0.5*L.open)*labA;
         if(l>R*2.6){ ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle=edge; ctx.lineWidth=1.2*labU; ctx.setLineDash([3*labU,4*labU]); ctx.beginPath(); ctx.moveTo(x+ux*R*1.2,y+uy*R*1.2); ctx.lineTo(tx-ux*R*1.6,ty-uy*R*1.6); ctx.stroke(); ctx.restore(); }
-        if(o.kind==='man_mark'){ ctx.save(); ctx.globalAlpha=0.45+0.45*L.open; ctx.strokeStyle=edge; ctx.lineWidth=1.5*labU; for(let q=0;q<4;q++){ const m0=q*Math.PI/2+Math.PI/4; ctx.beginPath(); ctx.arc(tx,ty,R*1.55,m0-0.32,m0+0.32); ctx.stroke(); } ctx.restore(); }
+        if(o.kind==='man_mark'){ ctx.save(); ctx.globalAlpha=(0.45+0.45*L.open)*labA; ctx.strokeStyle=edge; ctx.lineWidth=1.5*labU; for(let q=0;q<4;q++){ const m0=q*Math.PI/2+Math.PI/4; ctx.beginPath(); ctx.arc(tx,ty,R*1.55,m0-0.32,m0+0.32); ctx.stroke(); } ctx.restore(); }
       }
       if(pid===hover) continue;
-      const al=0.72+0.28*L.open;
+      const al=(0.72+0.28*L.open)*labA;
       pill(b.x,b.y,b.w,b.h,edge,al);
+      ctx.globalAlpha=labA;
       drawIcon(o.kind,pid,b.x+h/2,b.y+h/2,h*0.27,'#fff',aim);
       if(L.open>0.05){
-        ctx.save(); ctx.beginPath(); ctx.roundRect(b.x,b.y,b.w,b.h,h/2); ctx.clip(); ctx.globalAlpha=smooth(0.35,0.95,L.open); ctx.font=font; ctx.textAlign='left';
+        ctx.save(); ctx.beginPath(); ctx.roundRect(b.x,b.y,b.w,b.h,h/2); ctx.clip(); ctx.globalAlpha=smooth(0.35,0.95,L.open)*labA; ctx.font=font; ctx.textAlign='left';
         ctx.fillStyle='#f2f7f3'; ctx.fillText(text,b.x+h,b.y+h/2+0.5*labU);
         if(extra){ ctx.fillStyle='#ffcf5c'; ctx.fillText(extra,b.x+h+tw+4*labU,b.y+h/2+0.5*labU); }
         ctx.restore();
       }
+      ctx.globalAlpha=1;
     }
-    if(hover>=0&&!isNaN(AT_X[hover])) drawCard(hover,ms,men.get(hover)||[]);
+    if(hover>=0&&!isNaN(AT_X[hover])) drawCard(hover,ms,told.get(hover)||[]);
   }
   // Pointing at a man: his name, his position and everything he has been told.
   function drawCard(pid,ms,orders){
@@ -1022,8 +1041,15 @@ function boot(D, opts = {}) {
   // Round-27 COMMIT 10b: halftime / full-time break window from the engine's
   // half_time / full_time markers — drives the break banner and the ball park.
   let HT_EV = null, FT_EV = null;
-  const BREAK_MS = 5300;   // the engine's 5s halftime pause + margin
-  const inHalfBreak = ms => !!HT_EV && ms>=HT_EV.t && ms<HT_EV.t+BREAK_MS;
+  // The break ends with the second-half kick-off, however long the engine made it (6s, later 10.5s).
+  // BREAK_MS is for a live match, where that event has not arrived yet.
+  const BREAK_MS = 10600;
+  let HT_END = 0;
+  function inHalfBreak(ms){
+    if(!HT_EV || ms<HT_EV.t) return false;
+    if(!HT_END){ const k=EV.find(x=>x.type==='kickoff'&&x.t>HT_EV.t); if(k) HT_END=k.t; }
+    return ms<(HT_END || HT_EV.t+BREAK_MS);
+  }
   function breakAt(ms){
     // Round-30: the engine emits full_time and returns, so no frame is written AT
     // the event — the timeline can only ever reach DUR. The exporter now always

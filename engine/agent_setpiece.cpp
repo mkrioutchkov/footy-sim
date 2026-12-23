@@ -24,6 +24,13 @@ void PlayerAI::setPiecePositioning(SetPiece spType, Team spTeam) {
     double oppGoalX = (p.team == Team::Home) ? PITCH_W : 0.0;
     double slotA = std::sin(p.id * 2.17);
     double slotB = std::cos(p.id * 1.61);
+    // Round-62: an 11v11 corner is planned (engine_corner.cpp). The corner shapes below, short-corner
+    // cover and stand-ins included, are the small-sided arena's.
+    if (spType == SetPiece::Corner && engine.corner.active) {
+        double cx, cy;
+        if (engine.cornerTarget(p, cx, cy)) { p.targetX = cx; p.targetY = cy; }
+        return;
+    }
 
     if (attacking) {
         if (spType == SetPiece::Corner) {

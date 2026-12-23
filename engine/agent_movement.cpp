@@ -268,7 +268,8 @@ void PlayerAI::applyMovement(double sdt) {
     // CF was measured arriving ~50px late on every pull-back (pos tgd median
     // 197 vs his own target 149 at release) — the box was empty on 81% of
     // cutbacks, which is why the shot mix had 2% close-range chances.
-    bool boxBurst = engine.isBreaking(p.id) && lastPurpose == ActionPurpose::Task;   // Round-57: so must a run in behind
+    const bool cornerRun = engine.cornerSprint(p);   // Round-62
+    bool boxBurst = cornerRun || (engine.isBreaking(p.id) && lastPurpose == ActionPurpose::Task);   // Round-57: so must a run in behind
     if (!defendSprint && !committedChase && !committedPress
         && lastActionType == ActionType::Position
         && (lastPurpose == ActionPurpose::InsideRun || lastPurpose == ActionPurpose::RunAhead
@@ -284,7 +285,7 @@ void PlayerAI::applyMovement(double sdt) {
     }
     // Round-57: and he sprints however far off the ball is. The "ball is miles away, so cruise"
     // gear made these runs a 3-6 m/s jog: two in three never reached the line before they ended.
-    if (engine.isBreaking(p.id) && boxBurst) cruiseMul = 1.0;
+    if (cornerRun || (engine.isBreaking(p.id) && boxBurst)) cruiseMul = 1.0;
     // A chosen TACKLE is committed pursuit: at SPEED_RUN with the approach
     // damping below, a presser 40px behind a dribbling carrier moved at ~1/3
     // run pace — precisely the carrier's dribble speed — and rode his back at
@@ -352,7 +353,7 @@ void PlayerAI::applyMovement(double sdt) {
                 df = 0.8;
         }
     }
-    double ms = attrFactor(p.attrs.speed) * baseSpeed * sf * df * cruiseMul;
+    double ms = attrFactor(p.attrs.speed) * baseSpeed * sf * df * cruiseMul * (cornerRun ? CORNER_RUN_PACE : 1.0);
     // Round-27 COMMIT 5: a rebound-blocked player jockeying the loose ball never
     // exceeds a run — no forward-burst overspeed while he waits to pounce.
     if (ownReboundBlockedLoose) ms = std::min(ms, SPEED_RUN * sf);

@@ -802,6 +802,21 @@ void PlayerAI::executeAction(Action& a, double sdt, SmallVector<Action, 48>& act
         return;
     }
 
+    // Round-62: a corner goes on while it is in the air. The plan's hold on them ended with the kick,
+    // so every runner dropped into cruise gear just as the ball came over.
+    if (engine.corner.active && engine.corner.kickMs >= 0.0 && engine.state.ball.controllerId < 0) {
+        double cx, cy;
+        if (engine.cornerTarget(p, cx, cy)) {
+            lastActionType = ActionType::Position;
+            lastPurpose = ActionPurpose::Space;
+            p.dribbleType = 0;
+            p.targetX = cx;
+            p.targetY = cy;
+            applyMovement(sdt);
+            return;
+        }
+    }
+
     // Round-57: a man sent in behind goes. A third of his ticks went on whatever spot he had
     // picked before he was sent.
     if (a.type == ActionType::Position && engine.isBreaking(p.id)) {

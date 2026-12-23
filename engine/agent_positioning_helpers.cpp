@@ -48,6 +48,35 @@ void PlayerAI::posBaseCandidates(SmallVector<PositionCandidate, 48>& c, const Po
     c.push_back({ p.homeX + pc.pushUp, clamp(p.homeY + openFlank * 50.0, 40.0, PITCH_H - 40.0), ActionPurpose::Cover });
 }
 
+// Straight lines between the points of a curve, flat beyond its ends.
+template <std::size_t N>
+static double along(const CurvePoint (&pts)[N], double at) {
+    if (at <= pts[0].at) return pts[0].value;
+    for (std::size_t i = 1; i < N; ++i)
+        if (at <= pts[i].at) return lerp(pts[i - 1].value, pts[i].value, (at - pts[i - 1].at) / (pts[i].at - pts[i - 1].at));
+    return pts[N - 1].value;
+}
+
+// Round-62 (owner, 0:47: "why are 10 and 11 blue positioned there?"). Where a forward waits while
+// the other side has the ball: the higher of the two is the way out, onside on the last defender's
+// shoulder; the other drops off in front of the midfield. Both move with the ball.
+void PlayerAI::forwardWaitSpot(double& x, double& y) const {
+    const auto& p = player;
+    const auto& b = engine.state.ball;
+    const double fd = fdFor(p.team), og = ownGoalXFor(p.team);
+    const double ball = (b.x - og) * fd;
+    // His target counts too, or two level men swap jobs every tick.
+    const auto height = [&](const Player& q) { return (q.x + 0.5 * q.targetX) * fd; };
+    bool outlet = true;
+    for (const auto& q : engine.state.players)
+        if (q.team == p.team && q.id != p.id && q.role == Role::CF && !q.sentOff
+            && (height(q) > height(p) || (height(q) == height(p) && q.id < p.id))) outlet = false;
+    const double shoulder = std::max(HALF_X, (engine.offsideLineFor(p.team) - og) * fd) - FORWARD_ONSIDE_GAP;
+    const double prog = std::min(outlet ? along(FORWARD_OUTLET_CURVE, ball) : along(FORWARD_PARTNER_CURVE, ball), shoulder);
+    x = clamp(og + fd * prog, 60.0, PITCH_W - 60.0);
+    y = clamp(lerp(p.homeY, b.y, outlet ? FORWARD_OUTLET_SHIFT : FORWARD_PARTNER_SHIFT), 80.0, PITCH_H - 80.0);
+}
+
 // ── Defensive retreat when out of possession and ball not loose ──────────────
 void PlayerAI::posDefensiveCover(SmallVector<PositionCandidate, 48>& c, const PositioningContext& pc, const Perception& per) {
     if (pc.myTeam || per.ballIsLoose) return;
@@ -86,11 +115,9 @@ void PlayerAI::posDefensiveCover(SmallVector<PositionCandidate, 48>& c, const Po
         // owner: "why is the furthest R player (10) so far away from goal?").
         // Pinned, his station pulls back toward halfway so he's a REACHABLE
         // out-ball rather than marooned beyond every clearance.
-        double outletX = immediateDanger ? clamp(HALF_X - pc.fd * 60.0, 60.0, PITCH_W - 60.0)
-                                         : clamp(HALF_X + pc.fd * 95.0, 60.0, PITCH_W - 60.0);
-        c.push_back({ outletX, p.homeY, ActionPurpose::CounterOutlet });
-        if (!immediateDanger)
-            c.push_back({ clamp(HALF_X + pc.fd * 70.0, 60.0, PITCH_W - 60.0), clamp(p.homeY + ((b.y < PITCH_H / 2.0) ? 45.0 : -45.0), 80.0, PITCH_H - 80.0), ActionPurpose::CounterOutlet });
+        double waitX, waitY;
+        forwardWaitSpot(waitX, waitY);
+        c.push_back({ waitX, waitY, ActionPurpose::CounterOutlet });
     }
     if (!immediateDanger && isWideMidfielder() && std::abs(p.homeY - b.y) > 190.0) {
         c.push_back({ clamp(HALF_X + pc.fd * 45.0, 60.0, PITCH_W - 60.0), p.homeY, ActionPurpose::RestForward });

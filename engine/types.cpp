@@ -52,6 +52,9 @@ QualityFlag qualityFlagFromStr(std::string_view s) {
     if (s == "receiver_backs_off") return QualityFlag::ReceiverBacksOff;
     if (s == "pass_into_presser") return QualityFlag::PassIntoPresser;
     if (s == "two_man_rally") return QualityFlag::TwoManRally;
+    if (s == "forward_left_offside") return QualityFlag::ForwardLeftOffside;
+    if (s == "kickoff_misdirected") return QualityFlag::KickoffMisdirected;
+    if (s == "static_corner") return QualityFlag::StaticCorner;
     if (s == "quick_turnover") return QualityFlag::QuickTurnover;
     return QualityFlag::Unknown;
 }

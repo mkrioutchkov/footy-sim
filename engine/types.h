@@ -68,7 +68,10 @@ enum class QualityFlag : uint8_t {
     ReceiverBacksOff,    // the man a pass was meant for was moving away from the passer as he took it (round-60)
     PassIntoPresser,     // cut out within 700ms by the man already pressing the passer, in the lane at release (round-60)
     QuickTurnover,       // the ball won and lost again inside 3s of open play (round-60)
-    TwoManRally          // the same two men swapped the ball a fourth time running (round-61)
+    TwoManRally,         // the same two men swapped the ball a fourth time running (round-61)
+    ForwardLeftOffside,  // a forward stood beyond the last defender while the other side kept the ball in his half (round-62)
+    KickoffMisdirected,  // the kick-off was taken by a team-mate it was not meant for (round-62)
+    StaticCorner         // a corner swung in with fewer than three men on the move (round-62)
 };
 
 inline constexpr std::string_view to_string(Team t) { return t == Team::Home ? "home" : "away"; }

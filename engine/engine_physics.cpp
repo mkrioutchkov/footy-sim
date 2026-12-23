@@ -55,6 +55,7 @@ void GameEngine::separateTeammates(double sdt) {
             bool gkPair = a.role == Role::GK || b.role == Role::GK;
             double dx = b.x - a.x, dy = b.y - a.y;
             double minDist = (gkPair || a.team != b.team) ? 24.0 : SEPARATION_DIST;
+            if (corner.active && !gkPair) minDist = std::min(minDist, CORNER_BODY_DIST);
             // Pre-reject before the hypot (perf: this O(pairs) loop runs every
             // tick and nearly every pair is far apart). An axis gap >= minDist
             // already proves hypot >= minDist, so the `d >= minDist` skip below

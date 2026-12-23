@@ -29,6 +29,7 @@ void PlayerAI::scorePositioning(const Perception& per, SmallVector<Action, 48>& 
             if (!pressDuty) {
                 double dropX = clamp(HALF_X + fd * 40.0, 60.0, PITCH_W - 60.0);
                 double dropY = clamp(p.homeY, 40.0, PITCH_H - 40.0);
+                if (isCenterForward()) forwardWaitSpot(dropX, dropY);
                 options.push_back(Action{ActionType::Position, 0.95, nullptr, dropX, dropY, ActionPurpose::Observe});
                 return;
             }
@@ -280,6 +281,13 @@ void PlayerAI::scorePositioning(const Perception& per, SmallVector<Action, 48>& 
         double incumbency = (std::abs(cn.x - p.targetX) < 70.0 && std::abs(cn.y - p.targetY) < 70.0
                              && dist(cn.x, cn.y, p.targetX, p.targetY) < 70.0) ? 0.12 : 0.0;
 
+        // Round-62: the forward's waiting place is scored as it is: the distance and offside terms below
+        // are about finding space with the ball and pulled him off it.
+        if (amCF && cn.pur == ActionPurpose::CounterOutlet) {
+            options.push_back(Action{ActionType::Position, FORWARD_WAIT_SCORE, nullptr,
+                                     clamp(targetX + jx, 40.0, PITCH_W - 40.0), clamp(targetY + jy, 40.0, PITCH_H - 40.0), cn.pur});
+            continue;
+        }
         options.push_back(Action{
             ActionType::Position,
             clamp(0.15 + sf * 0.3 + tf * 0.25 + tac - bp2 + db + ob + onsideScoreAdjust - crowd + incumbency, 0.0, 1.0),

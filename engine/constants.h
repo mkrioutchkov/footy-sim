@@ -759,6 +759,10 @@ inline constexpr double FLAG_TOUCH_DIST        = 30.0;     // a full stretch: no
 inline constexpr double FLAG_BACKS_OFF_SPEED   = 20.0;
 inline constexpr double FLAG_QUICK_TURNOVER_MS = 3000.0;
 inline constexpr double FLAG_PRESSER_CUT_MS    = 700.0;
+inline constexpr double FLAG_FORWARD_PAST_LINE = 30.0;     // Round-62: this far beyond the last defender...
+inline constexpr double FLAG_FORWARD_LEFT_MS   = 2500.0;   // ...for this long, while they have the ball in his half
+inline constexpr double FLAG_CORNER_RUN_SPEED  = 20.0;     // a corner needs FLAG_CORNER_RUNNERS men going at goal this fast when it is kicked
+inline constexpr int    FLAG_CORNER_RUNNERS    = 3;
 inline constexpr int    DEEP_BEAT_TICKS        = 80;       // own 42%: an ordinary pass waits this long
 inline constexpr int    DEEP_BEAT_FREE_TICKS   = 150;      // ...and this long when nobody is within MIDFIELD_BEAT_OPP_DIST
 
@@ -800,6 +804,103 @@ inline constexpr double THROW_IN_HOLD_SPREAD_MS = 2400.0;
 inline constexpr double THROW_IN_MIN_TARGET    = 60.0;     // no 2-3m hand-offs: a throw goes at least 6m (was 30px)
 inline constexpr double THROW_TAKER_FLANK_RANGE = 260.0;   // a same-flank FB/WM within this takes the throw before the merely-nearest man
 inline constexpr double CORNER_AIM_ATTACKER_W  = 1.25;     // corner landing spot: weight of "an attacker is near it" against "no defender is near it" (was 0.5)
+
+// ── Round-62: a forward while the other side has the ball (PlayerAI::forwardWaitSpot) ──
+// How far the ball is from his own goal -> how far he is. One stays on the last defender's shoulder,
+// near halfway, as the way out; the other drops in front of his midfield. Both used to be sent to
+// fixed spots 7 and 9.5 m into their half wherever the ball was: behind the last defender, so
+// offside, no way out for anybody and not defending either.
+struct CurvePoint { double at, value; };
+inline constexpr CurvePoint FORWARD_OUTLET_CURVE[]  = {{0.0, 440.0}, {350.0, 510.0}, {525.0, 530.0}, {700.0, 610.0}, {1050.0, 610.0}};
+inline constexpr CurvePoint FORWARD_PARTNER_CURVE[] = {{0.0, 290.0}, {200.0, 300.0}, {525.0, 480.0}, {700.0, 580.0}, {1050.0, 600.0}};
+inline constexpr double FORWARD_ONSIDE_GAP   = 6.0;
+inline constexpr double FORWARD_OUTLET_SHIFT = 0.20;     // how far across he goes with the ball
+inline constexpr double FORWARD_PARTNER_SHIFT = 0.40;
+inline constexpr double FORWARD_WAIT_SCORE   = 0.70;     // under his defensive duties (0.72 and up), over any other position
+inline constexpr double BACK_LINE_MAX_GAP    = 260.0;    // a runner takes the back line down with him to this far behind the ball, no further (danger apart)
+
+// ── Round-62: the kick-off (engine.cpp stageKickoffFormation / updateKickoffPhase, engine_setpiece.cpp kickoffTap) ──
+inline constexpr double KICKOFF_DEPTH_BASE   = 238.0;    // px from his own goal line: this, plus KICKOFF_DEPTH_SCALE of his home spot's
+inline constexpr double KICKOFF_DEPTH_SCALE  = 0.43;
+inline constexpr double KICKOFF_CLEAR_R      = 105.0;    // nobody but the taker this near the spot
+inline constexpr double KICKOFF_PARTNER_SIDE = 108.0;    // the other forward waits along the halfway line
+inline constexpr double KICKOFF_MID_BACK     = 112.0;    // a midfielder straight back from the spot...
+inline constexpr double KICKOFF_MID_SIDE     = 42.0;     // ...and off the middle
+inline constexpr double KICKOFF_MATE_LANE    = 30.0;     // a team-mate this near the line of the pass gets it first
+inline constexpr double KICKOFF_ROOM_CAP     = 160.0;    // more room than this round a receiver is worth nothing extra
+inline constexpr double KICKOFF_BACK_CAP     = 140.0;    // nor is a longer ball back
+inline constexpr double KICKOFF_SETTLED_DIST = 14.0;     // this near his spot he turns to the ball
+inline constexpr double KICKOFF_TURN_STEP    = 0.06;     // radians a tick
+inline constexpr double GOAL_NET_DEPTH       = 8.0;      // after a goal the ball lies this far behind the line...
+inline constexpr double GOAL_KEEPER_AT_BALL_MS = 2600.0; // ...the beaten keeper has reached it by now...
+inline constexpr double GOAL_BALL_LEAVES_MS  = 3200.0;   // ...he sends it back to the middle...
+inline constexpr double GOAL_BALL_RETURN_MS  = 5600.0;   // ...and it takes this long
+inline constexpr double GOAL_BALL_RETURN_Z   = 30.0;
+inline constexpr double HALF_TIME_MS         = 9000.0;   // a visible break, not a real 15 min (in 5 s a full-back had to cross the pitch at 13 m/s)
+
+// ── Round-62: corners (engine_corner.cpp) ──
+struct CornerSpot { double depth, side; };   // px from the goal line; px from the middle of the goal, + towards the flag
+inline constexpr std::size_t CORNER_RUNS  = 5;
+inline constexpr std::size_t CORNER_ZONES = 4;
+inline constexpr CornerSpot CORNER_RUN_FROM[CORNER_RUNS] = {{160.0, -10.0}, {150.0, -40.0}, {146.0, 18.0}, {190.0, 2.0}, {168.0, -78.0}};
+inline constexpr CornerSpot CORNER_RUN_TO[CORNER_RUNS]   = {{92.0, 0.0}, {88.0, -58.0}, {86.0, 52.0}, {126.0, -14.0}, {106.0, -104.0}};   // middle, far post, near post, penalty spot, deep
+inline constexpr double     CORNER_RUN_SHARE[CORNER_RUNS] = {0.32, 0.24, 0.32, 0.08, 0.04};   // how often each is looked for
+inline constexpr CornerSpot CORNER_ZONE[CORNER_ZONES]    = {{56.0, 20.0}, {56.0, -14.0}, {44.0, 52.0}, {50.0, -48.0}};
+inline constexpr CornerSpot CORNER_REST[2]     = {{470.0, 25.0}, {520.0, -60.0}};
+inline constexpr CornerSpot CORNER_EDGE[2]     = {{205.0, 30.0}, {225.0, -55.0}};
+inline constexpr CornerSpot CORNER_OUTLET      = {440.0, -20.0};
+inline constexpr CornerSpot CORNER_EDGE_GUARD  = {150.0, 5.0};
+inline constexpr CornerSpot CORNER_SPARE_GUARD = {165.0, -70.0};
+inline constexpr int    CORNER_SHORT_PCT       = 35;      // corners at which a man comes short
+inline constexpr double CORNER_SHORT_DEPTH     = 58.0;
+inline constexpr double CORNER_SHORT_IN        = 48.0;    // infield of the flag
+inline constexpr double CORNER_READY_DIST      = 32.0;    // the kick waits until runners and line are this near their places...
+inline constexpr double CORNER_WAIT_MAX_MS     = 9000.0;  // ...but no longer than this
+inline constexpr double CORNER_GO_MS           = 550.0;   // the runs start this long before the kick
+inline constexpr double CORNER_RUN_STAGGER_MS  = 90.0;
+inline constexpr double CORNER_RUN_PACE        = 1.25;
+inline constexpr double CORNER_MARK_REACT_MS       = 120.0;   // a marker sets off this long after his man...
+inline constexpr double CORNER_MARK_REACT_SKILL_MS = 350.0;   // ...plus up to this, the worse he reads it
+inline constexpr double CORNER_MARK_PICKUP     = 40.0;
+inline constexpr double CORNER_ZONE_READ_MS    = 450.0;   // after the kick the nearest man of the line goes to where it comes down...
+inline constexpr double CORNER_ZONE_REACH      = 60.0;    // ...if that is this near him
+inline constexpr double CORNER_JOSTLE          = 7.0;
+inline constexpr double CORNER_BODY_DIST       = 14.0;    // bodies get this close in a packed box
+inline constexpr double CORNER_LIVE_MS         = 2600.0;  // after the kick, if nobody touches it
+inline constexpr double CORNER_PACE            = 265.0;   // px/s from flag to target, which gives the flight time
+inline constexpr double CORNER_FLIGHT_MIN_S    = 0.95;
+inline constexpr double CORNER_FLIGHT_MAX_S    = 1.6;
+inline constexpr double CORNER_CURL_MIN        = 0.18;
+inline constexpr double CORNER_CURL_RANGE      = 0.15;
+inline constexpr double CORNER_SPREAD_DEPTH    = 12.0;    // the kicker's error
+inline constexpr double CORNER_SPREAD_SIDE     = 20.0;
+inline constexpr double CORNER_DROP_MIN        = 82.0;    // out of the keeper's reach (GK_CLAIM_DEPTH 78), or he takes half of them
+inline constexpr double CORNER_DROP_MAX        = 145.0;
+inline constexpr double CORNER_DROP_Z          = 45.0;    // below this and falling, the target man meets it as he would any ball
+// First contact at a planned corner. The open-play values assume one runner against a set defence: with
+// five runners and four men waiting under the ball, 72% of what the defence reached went behind for
+// another corner, and the attack never got to it.
+inline constexpr double CORNER_HEAD_BEHIND     = 0.20;    // open play 0.72 and 0.55
+inline constexpr double CORNER_CUTOUT_BASE     = 0.26;    // open play CROSS_CUTOUT_BASE
+inline constexpr double CORNER_DUEL_BASE       = 0.32;    // open play 0.58
+
+// ── Round-62: headers and punches ──
+inline constexpr double HEADER_CLEAR_SPEED_MIN = 125.0;   // a clearing header at a corner (was 210 and always the same)
+inline constexpr double HEADER_CLEAR_SPEED_VAR = 105.0;
+inline constexpr double HEADER_CLEAR_SIDE_VAR  = 120.0;
+inline constexpr double HEADER_SHOT_SPEED      = 165.0;   // was a foot shot's: headed goals flew in at 34-43 m/s
+inline constexpr double HEADER_SHOT_SPEED_SKILL = 75.0;
+inline constexpr double HEADER_SHOT_AIM        = 0.22;    // x GOAL_W: how far off centre he tries to put it
+inline constexpr double HEADER_SHOT_SPREAD     = 55.0;
+inline constexpr double HEADER_SHOT_SPREAD_PRESSURE = 8.0;
+inline constexpr double HEADER_SHOT_MISS       = 45.0;
+inline constexpr double HEADER_SHOT_OVER       = 0.28;    // share that goes over
+inline constexpr double HEADER_SHOT_APEX       = 27.0;    // the others climb no higher. Gravity here is five times the real one: a header slow enough to
+                                                          // look right had to loop 5 m up to reach the goal from 15 m, over the keeper, and half went in
+inline constexpr double HEADER_SHOT_MAX_DIST   = 135.0;   // from further out he lays it off (it was 23-28 m)
+inline constexpr double HEADER_KEEPER_READ     = 0.8;     // share of the flight the keeper can use: it comes from nowhere
+inline constexpr double PUNCH_SPEED            = 150.0;   // x punchPower. It used to leave faster than the shot came in, up to 49 m/s
+inline constexpr double PUNCH_VZ               = 110.0;
 
 // ── Substitutions (engine_squad.cpp) ──
 inline constexpr double SUB_OWN_POSITION_BONUS = 40.0;   // choosing a reserve: playing him in his own position is worth this many attribute points (fits run ~90-180)

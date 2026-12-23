@@ -271,7 +271,7 @@ bool GameEngine::tryIntendedReceiverMeet(double bs) {
                     // whipped ball moving TOWARD him — real defenses win most
                     // contested aerials, and at 0.52 the engine ran 30% headed
                     // goals (real 15-20%).
-                    double duelChance = clamp(0.58 + (dAer - iAer) * 0.35 + (48.0 - duelerDist) / 48.0 * 0.18, 0.12, 0.80);
+                    double duelChance = clamp((corner.active ? CORNER_DUEL_BASE : 0.58) + (dAer - iAer) * 0.35 + (48.0 - duelerDist) / 48.0 * 0.18, 0.12, 0.80);
                     if (rng.random() < duelChance) {
                         dueler->headingAnim = 520.0;
                         collectBall(*dueler); // routes to header clearance
@@ -562,7 +562,7 @@ void GameEngine::resolveBallContact(double sec) {
             // conversion fell to ~0%. Arm at any genuine delivery pace, and
             // anchor the pace penalty at CROSS_CUTOUT_PACE_REF clamped at zero
             // below it, so a slower ball no longer earns a cut-out BONUS.
-            double cutChance = clamp(CROSS_CUTOUT_BASE + attrFactor(contact->attrs.positioning) * CROSS_CUTOUT_SKILL
+            double cutChance = clamp((corner.active ? CORNER_CUTOUT_BASE : CROSS_CUTOUT_BASE) + attrFactor(contact->attrs.positioning) * CROSS_CUTOUT_SKILL
                                      - std::max(0.0, bs - CROSS_CUTOUT_PACE_REF) / 700.0, 0.08, 0.58);
             if (rng.random() >= cutChance) {
                 blockReboundFor(contact->id, 420);
@@ -597,7 +597,7 @@ void GameEngine::resolveBallContact(double sec) {
             // And he must be GOAL-SIDE of the ball (between it and his own line) to
             // put it behind — a defender level with or behind the ball can't cut it out.
             bool defenderGoalSide = std::abs(contact->x - ownLineX) <= std::abs(b.x - ownLineX) + BALL_R;
-            if (std::abs(b.x - ownLineX) < 175.0 && headingBehind && dangerousCross && defenderGoalSide && rng.random() < 0.55) { // corners 2.7->6.5: dominant source. VOLUME is capped by the cut-near-line rate, not this probability.
+            if (std::abs(b.x - ownLineX) < 175.0 && headingBehind && dangerousCross && defenderGoalSide && rng.random() < (corner.active ? CORNER_HEAD_BEHIND : 0.55)) { // corners 2.7->6.5: dominant source. VOLUME is capped by the cut-near-line rate, not this probability.
                 // Physically DEFLECT it behind — never award instantly. The instant
                 // awardCorner here TELEPORTED a live ball out of the box to the flag
                 // (watched replay seed 103 0:30: a corner's own cross was cut at

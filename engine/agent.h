@@ -281,6 +281,7 @@ private:
 
     // scorePositioning pipeline helpers
     void posBaseCandidates(SmallVector<PositionCandidate, 48>& c, const PositioningContext& pc);
+    void forwardWaitSpot(double& x, double& y) const;   // Round-62
     void posDefensiveCover(SmallVector<PositionCandidate, 48>& c, const PositioningContext& pc, const Perception& per);
     void posBallFarOffers(SmallVector<PositionCandidate, 48>& c, const PositioningContext& pc, const Perception& per);
     void posAttackingSupport(SmallVector<PositionCandidate, 48>& c, const PositioningContext& pc, const Perception& per);

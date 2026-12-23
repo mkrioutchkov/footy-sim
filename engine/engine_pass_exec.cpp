@@ -12,6 +12,11 @@
 #include <numbers>
 #include <cstdio>
 
+// How many times running the ball has gone straight back between the same two men.
+void GameEngine::countRally(int fromId, int toId) {
+    rally = {fromId, toId, rally.fromId == toId && rally.toId == fromId ? rally.returns + 1 : 0};
+}
+
 void GameEngine::beginTrackedPass(Player& from, Player& to, bool isCross, bool isThrough, bool isCutback, bool isClear) {
     // Round-26: a Clear-purpose release is booked as a clearance elsewhere
     // (stats.recordClearance in agent.cpp), so it must not ALSO enter the
@@ -44,8 +49,8 @@ void GameEngine::beginTrackedPass(Player& from, Player& to, bool isCross, bool i
     // the rawDist>240 / rawDist>350 vz rules in passBallTo above.
     pendingPass.isLofted = !isCross && dist(from.x, from.y, to.x, to.y) >= AERIAL_LONG_BALL_DIST
                            && state.ball.vz > 40.0;
-    rally = {from.id, to.id, rally.fromId == to.id && rally.toId == from.id ? rally.returns + 1 : 0};
-    if (rally.returns > RALLY_MAX_RETURNS) stats.recordQualityFlag(QualityFlag::TwoManRally);
+    rallyBefore = rally;
+    countRally(from.id, to.id);
     reception = {to.id, from.id, to.x + to.vx * RECEIVE_STRIDE_S, to.y + to.vy * RECEIVE_STRIDE_S};   // Round-60: a caller that aims somewhere else says so after this
     pendingPass.isClear = isClear;   // Round-26: keep Clear releases out of the pass-completion ledger
     // Round-34 census (owner complaint 2, the 0:59 ball): was there already an
@@ -211,6 +216,13 @@ void GameEngine::recordPassOutcome(Player& receiver) {
             runtime[receiver.id].lastReceiveFrom = pendingPass.fromId;
             runtime[receiver.id].lastReceiveMs = state.clockMs;
         }
+        // Round-62: a rally is between the men who have the ball, whoever it was meant for. A full-back who
+        // stepped in front of the centre-back it was played to started it all over.
+        if (receiver.id != pendingPass.toId && receiver.id != pendingPass.fromId) {
+            rally = rallyBefore;
+            countRally(pendingPass.fromId, receiver.id);
+        }
+        if (rally.returns > RALLY_MAX_RETURNS) stats.recordQualityFlag(QualityFlag::TwoManRally);
         if (!pendingPass.isClear) stats.recordPassComplete();   // Round-26: a completed Clear is a clearance, not a pass
         if (pendingPass.fromId >= 0 && pendingPass.fromId < 22) pStats[pendingPass.fromId].passesCompleted++;
         if (pendingPass.isThrough) stats.recordThroughBallComplete();
@@ -326,7 +338,7 @@ bool GameEngine::resolveAttackingHeader(Player& receiver, double fd, double gx,
     double angleDeg = goalOpeningAngleDeg(receiver.x, receiver.y, gx);
     int pressure = countPressure(state.players, receiver.x, receiver.y, receiver.team, PRESSURE_RANGE);
     int laneBlockers = countLaneBlockers(state.players, receiver.x, receiver.y, gx, PITCH_H / 2.0, receiver.team, 32.0, 0.08, 0.88);
-    double roleShotMax = receiver.role == Role::CM ? 235.0 : 285.0;
+    const double roleShotMax = HEADER_SHOT_MAX_DIST;   // Round-62: was 235 for a CM, 285 for the forwards
     // Pressure degrades the chance, not eligibility — strikers attack
     // headers in crowded boxes; a pressure veto turned them all into layoffs.
     // Round-31 COMMIT 1: the BIG MAN. agent_setpiece sends a centre-back
@@ -342,7 +354,7 @@ bool GameEngine::resolveAttackingHeader(Player& receiver, double fd, double gx,
         && pitch::lateralFromCenter(receiver.y) < PENALTY_AREA_H / 2.0;
     bool headerShot = ((receiver.role == Role::CF || receiver.role == Role::WM || receiver.role == Role::CM) && shotDistance < roleShotMax && angleDeg > 4.0 && laneBlockers <= 3)
                     || (bigManHeader && laneBlockers <= 3);
-    bool mustAttackHeader = (shotDistance < 185.0 && angleDeg > 6.0 && pressure <= 2 && laneBlockers <= 1)
+    bool mustAttackHeader = (shotDistance < roleShotMax && angleDeg > 6.0 && pressure <= 2 && laneBlockers <= 1)
                          || (bigManHeader && shotDistance < 110.0 && laneBlockers <= 1);
     double shotChance = clamp(0.32 + (roleShotMax - shotDistance) / 260.0 + angleDeg / 82.0 - pressure * 0.06 - laneBlockers * 0.08, 0.0, 0.85);
     if (headerShot && (mustAttackHeader || rng.random() < shotChance)) {
@@ -432,7 +444,7 @@ bool GameEngine::resolveHeaderClearance(Player& receiver, double deliverySpeed) 
     }
     bool clearerPressed = clearerPressD < 60.0;
     double ownLineX = ownGoalXFor(receiver.team);
-    if (clearerPressed && std::abs(receiver.x - ownLineX) < 165.0 && rng.random() < 0.72) { // pressed-only now; prob 0.62->0.72 recovers volume lost to the pressure gate
+    if (clearerPressed && std::abs(receiver.x - ownLineX) < 165.0 && rng.random() < (corner.active ? CORNER_HEAD_BEHIND : 0.72)) { // pressed-only now; prob 0.62->0.72 recovers volume lost to the pressure gate
         double sideDir = receiver.y < PITCH_H / 2.0 ? -1.0 : 1.0;
         // Speed scales with distance to the line so the header genuinely
         // carries behind despite airborne drag (see the cut-cross deflection).
@@ -494,8 +506,8 @@ bool GameEngine::resolveHeaderClearance(Player& receiver, double deliverySpeed) 
     b.intendedReceiverId = -1;
     // Launch from the BALL's flight position — snapping it to the
     // header-winner's body popped it up to 90px in one tick.
-    b.vx = clearFd * 210.0;
-    b.vy = (receiver.y < PITCH_H / 2.0 ? -1.0 : 1.0) * 55.0;
+    b.vx = clearFd * (corner.active ? HEADER_CLEAR_SPEED_MIN + rng.random() * HEADER_CLEAR_SPEED_VAR : 210.0);
+    b.vy = (receiver.y < PITCH_H / 2.0 ? -1.0 : 1.0) * (corner.active ? rng.random() * HEADER_CLEAR_SIDE_VAR : 55.0);
     b.z = 18.0;
     b.vz = 95.0;
     b.lastTouchTeam = receiver.team;
@@ -519,10 +531,15 @@ double GameEngine::goalOpeningAngleDeg(double x, double y, double gx) const {
 // arrives at header height as it reaches the aim point), the inswinging
 // curl toward the goal mouth, and pre-rotates the launch wide so the bent
 // path still lands on the target.
-void GameEngine::applyWhipDelivery(double dist, double speed, double goalX, double curlMin, double curlRange, const Player* crosser) {
+void GameEngine::applyWhipDelivery(double dist, double speed, double goalX, double curlMin, double curlRange, const Player* crosser, double flightS) {
     auto& b = state.ball;
     double flightT = clamp(dist / speed, 0.25, 1.1);
     b.vz = clamp(landOnTargetVz(flightT, flightT, CROSS_DIP_TARGET_Z), 150.0, 280.0);
+    // Round-62: a corner says how long it flies. The 1.1s cap above drops any ball after about 29 m.
+    if (flightS > 0.0) {
+        flightT = flightS;
+        b.vz = landOnTargetVz(flightT, flightT, CROSS_DIP_TARGET_Z);
+    }
     double toGoalCross = b.vx * (PITCH_H / 2.0 - b.y) - b.vy * (goalX - b.x);
     b.curl = signedCurl(toGoalCross, curlMin + rng.random() * curlRange);
     // Footedness: the default whip is the INSWINGER (bends at goal). A crosser
