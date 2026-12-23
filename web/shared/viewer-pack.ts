@@ -5,14 +5,19 @@
 export interface ViewerFrame { t: number; b: number[]; hs: number; as: number; p: number[] }
 export interface ViewerEvent { t: number; type: string; x: number; y: number; pid: number; team: number }
 export interface ViewerSub { t: number; slot: number; team: string; out: string; in: string }
+// The instructions in force from t on: [who, kind, target, strength], who = a player id, or -1 / -2 for
+// the whole home / away side (engine_defense.cpp tacticsJSON).
+export type ViewerOrder = [number, string, number, number];
+export interface ViewerTactics { t: number; on: ViewerOrder[] }
 export interface ViewerMan { id: number; name: string; role: string; team: string }
 export interface ViewerFinal { hs: number; as: number; shots: number; possHome: number }
 export interface ViewerDoc {
   seed: number; pitchW: number; pitchH: number; goalW: number; stepMs: number;
   frames: ViewerFrame[]; events: ViewerEvent[]; roster: ViewerMan[]; subs: ViewerSub[];
+  tactics?: ViewerTactics[];   // absent from documents made before Round-58
   final: ViewerFinal | null; names?: { home: string; away: string };
 }
-export interface ViewerBatch { frames: ViewerFrame[]; events: ViewerEvent[]; subs: ViewerSub[]; roster: ViewerMan[] | null; final: ViewerFinal | null }
+export interface ViewerBatch { frames: ViewerFrame[]; events: ViewerEvent[]; subs: ViewerSub[]; tactics: ViewerTactics[]; roster: ViewerMan[] | null; final: ViewerFinal | null }
 
 // The parts of an engine frame this reads.
 export interface EngineFrame {
@@ -21,11 +26,12 @@ export interface EngineFrame {
   ball: { x: number; y: number; z?: number; controllerId?: number | null; lastToucherId?: number | null };
   players: { id: number; name: string; team: string; role: string; x: number; y: number; facing: number }[];
   events?: { type: string; x: number; y: number; age?: number; playerId?: number | null; ownGoal?: boolean }[];
+  tactics?: ViewerOrder[];   // only sent when somebody has an instruction
   substitutionLog?: { clockMs: number; slotId: number; team: string; outName: string; inName: string }[];
 }
 
 export const emptyDoc = (seed: number): ViewerDoc =>
-  ({ seed, pitchW: 1050, pitchH: 680, goalW: 73, stepMs: 80, frames: [], events: [], roster: [], subs: [], final: null });
+  ({ seed, pitchW: 1050, pitchH: 680, goalW: 73, stepMs: 80, frames: [], events: [], roster: [], subs: [], tactics: [], final: null });
 
 // Engine frames are 33ms apart; the viewer wants roughly one in two.
 const MIN_GAP_MS = 60;
@@ -36,9 +42,10 @@ export class ViewerPacker {
   private seen = new Map<string, number>();   // type:player → when it was last taken
   private subsTaken = 0;
   private roster = '';
+  private tactics = '[]';
 
   pack(s: EngineFrame): ViewerBatch {
-    const out: ViewerBatch = { frames: [], events: [], subs: [], roster: null, final: null };
+    const out: ViewerBatch = { frames: [], events: [], subs: [], tactics: [], roster: null, final: null };
     const finished = s.matchState === 'finished';
     for (const e of s.events ?? []) {
       const pid = e.playerId ?? -1, t = Math.round(s.clockMs - (e.age ?? 0));
@@ -52,6 +59,11 @@ export class ViewerPacker {
     for (; this.subsTaken < log.length; this.subsTaken++) {
       const b = log[this.subsTaken];
       out.subs.push({ t: b.clockMs, slot: b.slotId, team: b.team, out: b.outName, in: b.inName });
+    }
+    const orders = JSON.stringify(s.tactics ?? []);
+    if (orders !== this.tactics) {
+      this.tactics = orders;
+      out.tactics.push({ t: Math.round(s.clockMs), on: s.tactics ?? [] });
     }
     const names = s.players.map(p => p.name).join('|');
     if (names !== this.roster) {

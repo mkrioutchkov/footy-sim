@@ -126,6 +126,7 @@
   .toast.k-yellow{border-left-color:#ffcf5c}
   .toast.k-red{border-left-color:#ff3b30}
   .toast.k-penalty{border-left-color:#ffcf5c}
+  .toast.k-tactic{border-left-color:#d9b85f}
 
   /* added-time (fourth-official board) — data-driven, dormant unless present */
   .atboard{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(.8);
@@ -153,6 +154,7 @@
   .mark::after{content:attr(data-lbl);position:absolute;top:-14px;left:var(--lx,0);
     font-size:9px;letter-spacing:.1em;color:var(--amber);white-space:nowrap;text-transform:uppercase}
   .mark.bare::after{content:none}
+  .tick{position:absolute;top:5px;width:4px;height:4px;border-radius:50%;background:#cfe0d5;opacity:.75;transform:translateX(-2px)}
 
   .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   button{font-family:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);
@@ -171,6 +173,37 @@
   .spd button{border:none;background:transparent;padding:6px 10px;border-radius:6px;font-variant-numeric:tabular-nums;color:var(--ink-dim)}
   .spd button.on{background:var(--amber);color:#20170a;font-weight:800}
   .clocklbl{font-variant-numeric:tabular-nums;letter-spacing:.1em;font-size:12.5px;color:var(--ink-dim);min-width:118px}
+
+  button.toggle[aria-pressed="true"]{border-color:#ffcf5c77;color:var(--amber);background:#ffcf5c12}
+  button[hidden]{display:none}
+
+  /* ---- highlights ---- a cut to black with the chapter on it, drawn over the pitch; the caption bar
+     sits under it at normal text size, whatever size the pitch is */
+  .cut{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    background:radial-gradient(90% 120% at 50% 45%,#12241aee,#060a07fa);opacity:0;pointer-events:none;transition:opacity .22s;z-index:6;text-align:center}
+  .cut.on{opacity:1}
+  .cut .min{font-size:30px;font-weight:800;color:var(--amber);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+  .cut .hd{font-size:58px;font-weight:900;letter-spacing:.02em;line-height:1.02;text-transform:uppercase}
+  .cut .ln{font-size:26px;color:var(--ink-dim);max-width:80%}
+  .cut.on .min,.cut.on .hd,.cut.on .ln{animation:rise .42s cubic-bezier(.2,.9,.3,1) both}
+  .cut.on .hd{animation-delay:.05s}.cut.on .ln{animation-delay:.1s}
+  @keyframes rise{from{transform:translateY(16px);opacity:0}to{transform:none;opacity:1}}
+  @media(prefers-reduced-motion:reduce){.cut.on .min,.cut.on .hd,.cut.on .ln{animation:none}}
+  .tour{display:none;flex-direction:column;gap:9px;padding:10px 12px;border-radius:12px;
+    background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line)}
+  .tour.on{display:flex}
+  .segs{display:flex;gap:4px}
+  .segs button{flex:1 1 0;min-width:0;padding:5px 0;border:0;background:transparent;border-radius:3px}
+  .segs i{display:block;width:100%;height:4px;border-radius:3px;background:#2a382f;overflow:hidden}
+  .segs b{display:block;height:100%;width:0;background:var(--ink-dim)}
+  .segs button:hover i{background:#3c5045}
+  .segs .goal b{background:var(--amber)}
+  .tour .row{display:flex;align-items:center;gap:12px}
+  .tour .min{font-size:17px;font-weight:800;color:var(--amber);font-variant-numeric:tabular-nums;min-width:34px}
+  .tour .cap{min-width:0;flex:1}
+  .tour .cap strong{display:block;font-size:14px;font-weight:700}
+  .tour .cap span{display:block;font-size:12px;color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tour .btns{display:flex;gap:5px}
 
   #golive{display:none;color:#ff8a7d;font-weight:800}
   #golive.on{display:inline-flex}
@@ -193,6 +226,17 @@
   .ev .tx b{color:var(--ink);font-weight:600}
   .side{min-width:0}
   .side .abbr{overflow-wrap:anywhere}
+  .tabs{display:flex;gap:16px;margin:0 0 10px}
+  .tabs button{border:0;background:none;padding:0 0 5px;border-radius:0;font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;
+    font-weight:700;color:var(--ink-faint);border-bottom:2px solid transparent}
+  .tabs button:hover{color:var(--ink-dim);background:none}
+  .tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--amber)}
+  .ticker[hidden]{display:none}
+  .ticker{scrollbar-width:thin;scrollbar-color:#33433a transparent}
+  button.ev{border:0;background:none;width:100%;text-align:left;letter-spacing:0;font-size:12.5px;line-height:1.35}
+  button.ev .tx{flex:1;min-width:0}
+  button.ev .tx small{display:block;font-size:11.5px;color:var(--ink-faint)}
+  button.ev.now{background:#ffffff12;box-shadow:inset 3px 0 0 var(--amber)}
   .ev.goal{background:#ffcf5c14}
   .ev.goal .tx b,.ev.goal .ic{color:var(--amber)}
 
@@ -204,7 +248,11 @@
   .side li{display:flex;gap:8px;font-size:12px;padding:2px 4px;border-radius:5px;align-items:baseline}
   .side li .no{color:var(--ink-faint);min-width:18px;font-variant-numeric:tabular-nums;text-align:right}
   .side li .rl{color:var(--ink-faint);font-size:10px;letter-spacing:.08em;margin-left:auto}
-  .side li .nm{color:var(--ink)}
+  .side li .nm{color:var(--ink);min-width:0}
+  .side li .nm small{display:block;font-size:10.5px;line-height:1.35;color:var(--ink-faint)}
+  .side li .nm small.ord{color:#d9b85f}
+  .side li .nm .on{color:#5fd39a;font-size:10px;margin-left:5px;white-space:nowrap}
+  .side .plan{margin:-3px 0 7px;font-size:11px;line-height:1.4;color:#d9b85f}
   .hint{font-size:11px;color:var(--ink-faint);letter-spacing:.04em}
   footer{color:var(--ink-faint);font-size:11px;letter-spacing:.06em;text-align:center;padding-top:4px}
   kbd{background:#1a231c;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 5px;font-size:10.5px;font-family:inherit}
@@ -237,6 +285,16 @@
     <div class="atboard" id="atboard"><span class="lbl" id="atBoardLbl">Added time</span><span class="plus">+<span id="atBoardN">0</span></span></div>
     <div class="flash" id="flash"><div class="card"><div class="big">GOAL</div><div class="score" id="flashScore"></div><div class="who" id="flashWho"></div></div></div>
     <div class="brk" id="brk"><div class="card"><div class="big" id="brkBig">HALF TIME</div><div class="sub" id="brkSub"></div></div></div>
+    <div class="cut" id="cut"><div class="min" id="cutMin"></div><div class="hd" id="cutHd"></div><div class="ln" id="cutLn"></div></div>
+  </div>
+
+  <div class="tour" id="tour" role="group" aria-label="Highlights">
+    <div class="segs" id="segs"></div>
+    <div class="row">
+      <span class="min" id="tourMin"></span>
+      <div class="cap" aria-live="polite"><strong id="tourHd"></strong><span id="tourLn"></span></div>
+      <div class="btns"><button id="tourPrev" aria-label="Previous highlight">‹</button><button id="tourNext" aria-label="Next highlight">›</button><button id="tourEnd">Full match</button></div>
+    </div>
   </div>
 
   <div class="transport">
@@ -249,6 +307,8 @@
       <button class="primary" id="play" aria-label="Play or pause">▶ Play</button>
       <button id="restart" aria-label="Restart">⟲ Restart</button>
       <button id="skipGoal" aria-label="Jump to goal">⚑ To goal</button>
+      <button id="hlBtn" hidden title="The goals and the best chances, one after another (H)">★ Highlights</button>
+      <button id="tacBtn" class="toggle" aria-pressed="true" hidden title="Show each player's instructions on the pitch (T)">Tactics</button>
       <span class="jumps" id="rw" role="group" aria-label="Rewind">
         <button data-j="-10">-10</button><button data-j="-5">-5</button><button data-j="-3">-3</button><button data-j="-2">-2</button><button data-j="-1">-1</button><button data-j="-0.5">-.5</button><button data-j="-0.25">-.25</button>
       </span>
@@ -274,8 +334,9 @@
 
   <div class="lower">
     <div class="panel">
-      <h2>Match Feed</h2>
+      <div class="tabs" role="tablist"><button role="tab" id="tabFeed" aria-selected="true" aria-controls="ticker">Match feed</button><button role="tab" id="tabHl" aria-selected="false" aria-controls="hllist" hidden>Highlights</button></div>
       <div class="ticker" id="ticker"></div>
+      <div class="ticker" id="hllist" hidden></div>
     </div>
     <div class="panel">
       <h2>Line-ups</h2>
@@ -283,7 +344,7 @@
         <div class="side" id="homeSide"></div>
         <div class="side" id="awaySide"></div>
       </div>
-      <p class="hint" style="margin:12px 0 0">The ball-carrier is ringed. <kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> scrub 5s · <kbd>-</kbd><kbd>=</kbd> pitch size</p>
+      <p class="hint" style="margin:12px 0 0">The ball-carrier is ringed. <kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> scrub 5s · <kbd>-</kbd><kbd>=</kbd> pitch size · <kbd>H</kbd> highlights · <kbd>T</kbd> tactics · point at a player for his name</p>
     </div>
   </div>
   </div>
@@ -299,7 +360,8 @@ const DATA = /*__DATA__*/null;
 <script>
 // boot(D, opts) — D is the match document (engine/replay_out.h). opts.stream: the match is still
 // arriving, so D starts (nearly) empty and the host feeds it through the returned api.append().
-// opts hooks, stream only: onPause(bool), onSpeed(x). Everything derived from frames or events is
+// opts hooks, stream only: onPause(bool), onSpeed(x). opts.side: show the tactics of this side only
+// ('home' | 'away', null for neither); left out, both sides' are shown. Everything derived from frames or events is
 // therefore built by ingestFrames / ingestEvents, once for a finished match, per batch for a stream.
 function boot(D, opts = {}) {
   const STREAM = !!opts.stream;
@@ -346,7 +408,13 @@ function boot(D, opts = {}) {
     ROS.forEach(r=>byId[r.id]=r);
   }
   setRoster(ROS);
-  const shirt = id => { const r=byId[id]; if(!r) return ''; const arr = r.team==='home'?homeIds:awayIds; return arr.findIndex(x=>x.id===id)+1; };
+  // A starter wears his slot, 1-11; the men who come on wear 12, 13, ... in the order they did.
+  function shirt(id, ms=Infinity){
+    const r=byId[id]; if(!r) return '';
+    let no=(r.team==='home'?homeIds:awayIds).findIndex(x=>x.id===id)+1, next=12;
+    for(const s of SUBS){ if(s.t>ms) break; if((s.slot<11)!==(id<11)) continue; if(s.slot===id) no=next; next++; }
+    return no;
+  }
   function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
   const COL = { home:css('--home'), homegk:css('--homegk'), away:css('--away'), awaygk:css('--awaygk'), chalk:css('--chalk') };
   const colorFor = r => r.role==='GK' ? (r.team==='home'?COL.homegk:COL.awaygk) : (r.team==='home'?COL.home:COL.away);
@@ -411,6 +479,7 @@ function boot(D, opts = {}) {
     const span=(b.t-a.t)||1; return {a,b,f:Math.max(0,Math.min(1,(ms-a.t)/span)),i:lo};
   }
   const lerp=(u,v,f)=>u+(v-u)*f;
+  const AT_X=new Float64Array(22).fill(NaN), AT_Y=new Float64Array(22);   // where each man was last drawn (NaN: not on the pitch)
 
   // ----- draw a live frame -----
   function render(ms){
@@ -441,6 +510,7 @@ function boot(D, opts = {}) {
     const fin=cur>=0?Math.max(0,Math.min(1,(ms-changeT)/150)):0;
     // players
     let gkHolder=-1;
+    AT_X.fill(NaN);
     for(let i=0;i<22;i++){
       let px=sm(i*3), py=sm(i*3+1);
       if(a.p[i*3+1] < -20) continue;
@@ -467,7 +537,8 @@ function boot(D, opts = {}) {
       // deflections) that never set controller_id — scrub-safe (timeline scan).
       let ringA = i===cur ? fin : (i===prevCtrl ? 1-fin : 0);
       if(ringA<1){ for(const tc of TOUCH){ if(tc.pid!==i) continue; const dtc=ms-tc.t; if(dtc>=-40&&dtc<260){ ringA=1; break; } if(tc.t>ms+40) break; } }
-      drawPlayer(X(px),Y(py)-hop,face,colorFor(r),shirt(i),ringA);
+      drawPlayer(X(px),Y(py)-hop,face,colorFor(r),shirt(i,ms),ringA);
+      AT_X[i]=X(px); AT_Y[i]=Y(py)-hop;
       // (no glove emoji: platform emoji fonts rendered it as a smudged "stick"
       // above the keeper — the controller ring + ball dot already read fine)
       // R28 C9 duel legibility (stateless): FR keyframes carry no tackle_anim,
@@ -598,6 +669,7 @@ function boot(D, opts = {}) {
         }
       }
     }
+    drawOrders(ms,X(bx),Y(by)-lift);
     ctx.beginPath(); ctx.fillStyle=`rgba(0,0,0,${(0.34-hr*0.20).toFixed(3)})`;
     ctx.ellipse(X(bx),Y(by),5.5*S*0.7*(1+hr*1.5),3.2*S*0.7*(0.6+hr*0.3),0,0,7); ctx.fill();
     const br=Math.max(3,S*4.6)*(1+hr*0.5);
@@ -706,6 +778,149 @@ function boot(D, opts = {}) {
         }
       }
     }
+  }
+  // ----- tactic labels -----
+  // D.tactics is [{t, on:[[who, kind, target, strength], ...]}]: the instructions in force from t on, as the
+  // engine applied them (engine/replay_out.h), so one that only counts "when losing" comes and goes with the
+  // score. who is a player id, or -1 / -2 for the whole home / away side.
+  // kind -> [icon, which way it points, label on the pitch, words in the line-ups]. An empty label stays off
+  // the pitch. tools/_viewer_test.ts holds these tables to the instructions the game can give.
+  const MAN_KIND={
+    man_mark:['ring','','marks','man-marks'], target_player:['arrow','t','feeds','feeds'],
+    run_in_behind:['chevrons','f','in behind','runs in behind'], make_runs:['chevrons','f','making runs','makes runs'],
+    get_forward:['arrow','f','gets forward','gets forward'], sit_deep:['arrow','b','sits deep','sits deep'], stay_back:['bar','','holds','holds his position'],
+    stay_wide:['arrow','w','stays wide','stays wide'], come_inside:['arrow','i','comes inside','comes inside'], stay_central:['dot','','central','stays central'],
+    cross_early:['arrow','i','early cross','crosses early'], cutback:['arrow','i','cuts it back','cuts it back from the byline'], switch_play:['both','w','switches it','switches the play'],
+    play_simple:['dot','','keeps it simple','keeps it simple'], shoot_on_sight:['bolt','','shoots','shoots on sight'], dribble_more:['zig','f','takes them on','takes them on'],
+    come_short:['arrow','b','comes short','comes short to feet'], check_to_feet:['arrow','b','comes short','comes short to feet'],
+    drift_into_pocket:['dot','','in the pocket','drifts into the pockets'], play_between_lines:['dot','','between lines','plays between the lines'],
+    between_the_lines:['dot','','between lines','plays between the lines'], drop_into_the_ten:['arrow','b','drops in','drops into the ten'],
+    target_man_holdup:['bar','','holds it up','holds it up as the target man'], hold_it_up:['bar','','holds it up','holds it up'], target_man:['bar','','holds it up','holds it up'],
+    cut_inside:['arrow','c','cuts inside','cuts inside to shoot'], cut_in:['arrow','c','cuts inside','cuts inside'], cut_inside_to_shoot:['arrow','c','cuts inside','cuts inside to shoot'],
+    overlap:['arrow','o','overlaps','gets on the overlap'], overlap_runs:['arrow','o','overlaps','overlaps'], get_on_the_overlap:['arrow','o','overlaps','gets on the overlap'],
+    press_hard:['bolt','','presses','presses hard'], contain:['shield','','contains','sits off and contains'], tackle_hard:['bolt','','gets stuck in','gets stuck in'], stay_on_feet:['shield','','stays on feet','stays on his feet'],
+    ball_playing:['arrow','f','steps out','steps out and plays it out from the back'], step_out:['arrow','f','steps out','steps out from the back'], carry_out:['arrow','f','carries it out','carries it out from the back'],
+    fk_taker:['dot','','','takes free kicks'], corner_taker:['dot','','','takes corners'], pen_taker:['dot','','','takes penalties'], long_throw_taker:['dot','','','takes long throws'],
+  };
+  const TEAM_KIND={
+    all_out_attack:'All-out attack', park_the_bus:'Park the bus', high_press:'High press', drop_off:'Drop off', play_it_long:'Play it long',
+    keep_it_on_ground:'Keep it on the ground', get_it_wide:'Get it wide', play_narrow:'Play narrow', push_up:'Push up', slow_it_down:'Slow it down',
+    counter_attack:'Counter-attack', offside_trap:'Offside trap', shoot_from_distance:'Shoot from distance', work_it_into_box:'Work it into the box',
+    // dials: what it says at the low end, in the middle (nothing worth saying), at the high end
+    press_intensity:['Sit off','','Press high'], mentality:['Defensive','','Attacking'], line_height:['Deep line','','High line'],
+    gk_up_for_corners:['','Keeper up for late corners when behind','Keeper up for late corners'],
+  };
+  const teamWords=(kind,k)=>{ const w=TEAM_KIND[kind]; return !Array.isArray(w) ? (w||'') : w[k<=0.3?0:k<=0.6?1:2]; };
+  const TAC=D.tactics||[], ORDERS=[];     // ORDERS[i]: TAC[i] by man and by side, with the time each order began
+  const shownSide = who => { const side = who===-1||(who>=0&&who<11) ? 'home' : 'away'; return opts.side===undefined || opts.side===side; };
+  function indexTactics(){
+    for(let i=ORDERS.length;i<TAC.length;i++){
+      const prev=ORDERS[i-1], o={men:new Map(), team:[[],[]], since:new Map()};
+      for(const [who,kind,target,k] of TAC[i].on){
+        if(!shownSide(who)) continue;
+        const key=`${who}|${kind}|${target}`; o.since.set(key, prev&&prev.since.has(key) ? prev.since.get(key) : TAC[i].t);
+        if(who<0){ const w=teamWords(kind,k); if(w) o.team[-1-who].push(w); }
+        else if(MAN_KIND[kind]){ if(!o.men.has(who)) o.men.set(who,[]); o.men.get(who).push({kind,target,since:o.since.get(key)}); }
+      }
+      ORDERS.push(o);
+      // A change during the match is news: a shout, or a condition that has just been met.
+      if(TAC[i].t>1000){
+        const news=[...o.since].filter(([key])=>!prev||!prev.since.has(key)).map(([key])=>orderWords(key,TAC[i].t)).filter(Boolean);
+        if(news.length) TOASTS.push({t:TAC[i].t,kind:'tactic',icon:'◈',title:'New orders',main:news.slice(0,2).join('<br>')+(news.length>2?` <span style="opacity:.6">and ${news.length-2} more</span>`:''),where:''});
+      }
+    }
+  }
+  function orderWords(key,ms){
+    const [who,kind,target]=key.split('|'), w=+who;
+    if(w<0){ const s=teamWords(kind,1); return s?`${sideName(w===-1?'home':'away')}: <b>${s}</b>`:''; }
+    return MAN_KIND[kind] ? `<b>${name(w,ms)}</b> ${MAN_KIND[kind][3]}${+target>=0?' '+name(+target,ms):''}` : '';
+  }
+  const NO_ORDERS={men:new Map(),team:[[],[]],since:new Map()};
+  function ordersAt(ms){ let lo=-1,hi=TAC.length-1; while(lo<hi){ const m=(lo+hi+1)>>1; if(TAC[m].t<=ms) lo=m; else hi=m-1; } return lo<0?NO_ORDERS:ORDERS[lo]; }
+  const surname = n => n.split(' ').pop();
+
+  // Icons are strokes in a -1..1 box, pointing right; the arrows turn with the man's side and flank.
+  const ICON={ arrow:[[-.9,0,.9,0],[.15,-.7,.9,0,.15,.7]], chevrons:[[-.75,-.7,0,0,-.75,.7],[.15,-.7,.9,0,.15,.7]], both:[[-.9,0,.9,0],[.4,-.5,.9,0,.4,.5],[-.4,-.5,-.9,0,-.4,.5]],
+    bolt:[[.3,-.95,-.45,.12,.4,-.08,-.25,.95]], zig:[[-.95,.4,-.35,-.45,.25,.45,.9,-.4]], bar:[[-.42,-.7,-.42,.7],[.42,-.7,.42,.7]],
+    shield:[[-.65,-.75,.65,-.75,.65,.1,0,.85,-.65,.1,-.65,-.75]] };
+  function drawIcon(kind,pid,cx,cy,r,color,target){
+    const [shape,way]=MAN_KIND[kind], fwd=pid<11?0:Math.PI, out=AT_Y[pid]<cvs.height/2?-Math.PI/2:Math.PI/2;
+    let a=0;
+    if(way==='f') a=fwd; else if(way==='b') a=fwd+Math.PI; else if(way==='w') a=out; else if(way==='i') a=-out;
+    else if(way==='o'||way==='c') a=Math.atan2((way==='o'?1:-1)*Math.sin(out),Math.cos(fwd));
+    else if(way==='t'&&target>=0) a=Math.atan2(AT_Y[target]-AT_Y[pid],AT_X[target]-AT_X[pid])||0;
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(a); ctx.strokeStyle=ctx.fillStyle=color; ctx.lineWidth=Math.max(1.4,r*0.34); ctx.lineCap=ctx.lineJoin='round';
+    if(shape==='dot'||shape==='ring'){
+      if(shape==='ring'){ ctx.beginPath(); ctx.arc(0,0,r*0.8,0,7); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(0,0,r*(shape==='ring'?0.26:0.5),0,7); ctx.fill();
+    } else for(const p of ICON[shape]){ ctx.beginPath(); ctx.moveTo(p[0]*r,p[1]*r); for(let q=2;q<p.length;q+=2) ctx.lineTo(p[q]*r,p[q+1]*r); ctx.stroke(); }
+    ctx.restore();
+  }
+  let showTactics=true, hover=-1, labU=1.6;     // labU: canvas pixels to one screen pixel, so the text is the same size at every pitch size
+  try{ showTactics=localStorage.getItem('footyTacticLabels')!=='0'; }catch(_){}
+  function measure(){ const w=cvs.getBoundingClientRect().width; if(w>0) labU=Math.max(1,Math.min(2.2,cvs.width/w)); }
+  const LAB={}; let labWall=0, labMs=-1, pausedAt=-1e9;         // per man: how far his label is open, and which side of him it is on
+  const smooth=(a,b,x)=>{ const k=Math.max(0,Math.min(1,(x-a)/(b-a))); return k*k*(3-2*k); };
+  function pill(x,y,w,h,edge,alpha){ ctx.beginPath(); ctx.roundRect(x,y,w,h,h/2); ctx.fillStyle=`rgba(8,13,10,${(0.86*alpha).toFixed(3)})`; ctx.fill(); ctx.lineWidth=1.1*labU; ctx.strokeStyle=edge; ctx.globalAlpha=alpha; ctx.stroke(); ctx.globalAlpha=1; }
+  // Every man with an instruction carries its icon. The words open up where the play is, when the order is
+  // new, and for everybody while the match is paused; where two would collide the nearer the ball keeps his.
+  function drawOrders(ms,ballX,ballY){
+    const wall=performance.now(), jump=!playing||Math.abs(ms-labMs)>400, ease=jump?1:1-Math.exp(-(wall-labWall)/110);
+    labWall=wall; labMs=ms;
+    const men = showTactics ? ordersAt(ms).men : NO_ORDERS.men, R=Math.max(6,S*10.5), h=15*labU, font=`600 ${(9.6*labU).toFixed(1)}px ui-sans-serif,system-ui,sans-serif`;
+    const list=[];
+    for(const [pid,orders] of men){
+      const o=orders.find(q=>MAN_KIND[q.kind][2]); if(!o||isNaN(AT_X[pid])) continue;
+      const d=Math.hypot(AT_X[pid]-ballX,AT_Y[pid]-ballY)/S, age=ms-o.since;
+      list.push({pid,o,more:orders.filter(q=>MAN_KIND[q.kind][2]).length-1,d,
+        want: pid===hover ? 0 : !playing&&wall-pausedAt>150 ? 1 : Math.max(1-smooth(130,210,d), o.since>1000 ? 1-smooth(6000,7500,age) : 0)});
+    }
+    list.sort((p,q)=>p.d-q.d);
+    ctx.textBaseline='middle'; ctx.font=font;
+    const placed=[{x:ballX-9*labU,y:ballY-9*labU,w:18*labU,h:18*labU}];
+    const over=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+    for(const m of list){
+      const {pid,o}=m, L=LAB[pid]||(LAB[pid]={open:0,dy:1,side:1}), x=AT_X[pid], y=AT_Y[pid], edge=pid<11?COL.home:COL.away;
+      const aim=o.target>=0&&!isNaN(AT_X[o.target])?o.target:-1;
+      const text=MAN_KIND[o.kind][2]+(o.target>=0?' '+surname(name(o.target,ms,plain)):''), extra=m.more>0?`+${m.more}`:'';
+      const tw=ctx.measureText(text).width, ew=extra?ctx.measureText(extra).width+4*labU:0, full=h+tw+ew+7*labU;
+      const box=(side,w)=>({x:Math.max(2,Math.min(cvs.width-w-2,x-w/2)),y:Math.max(2,Math.min(cvs.height-h-2,side>0?y+R+3*labU:y-R-3*labU-h)),w,h});
+      const cost=(side,w)=>{ const b=box(side,w); let c=side===L.side?0:h*h*0.5; for(const p of placed) c+=over(b,p)*3; for(let q=0;q<22;q++) if(q!==pid&&!isNaN(AT_X[q])) c+=over(b,{x:AT_X[q]-R,y:AT_Y[q]-R,w:2*R,h:2*R})*1.6; return c; };
+      if(cost(-L.side,full)<cost(L.side,full)) L.side=-L.side;
+      const crowded=placed.some(p=>over(box(L.side,full),p)>h*3);
+      L.open+=((crowded?0:m.want)-L.open)*ease; L.dy+=(L.side-L.dy)*ease;
+      const w=h+(full-h)*L.open, b0=box(1,w), b1=box(-1,w), k=(L.dy+1)/2, b={x:b0.x,y:b1.y+(b0.y-b1.y)*k,w,h};
+      placed.push(b);
+      // who he is marking, or looking for
+      if(aim>=0){
+        const tx=AT_X[aim], ty=AT_Y[aim], l=Math.hypot(tx-x,ty-y)||1, ux=(tx-x)/l, uy=(ty-y)/l, a=0.3+0.5*L.open;
+        if(l>R*2.6){ ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle=edge; ctx.lineWidth=1.2*labU; ctx.setLineDash([3*labU,4*labU]); ctx.beginPath(); ctx.moveTo(x+ux*R*1.2,y+uy*R*1.2); ctx.lineTo(tx-ux*R*1.6,ty-uy*R*1.6); ctx.stroke(); ctx.restore(); }
+        if(o.kind==='man_mark'){ ctx.save(); ctx.globalAlpha=0.45+0.45*L.open; ctx.strokeStyle=edge; ctx.lineWidth=1.5*labU; for(let q=0;q<4;q++){ const m0=q*Math.PI/2+Math.PI/4; ctx.beginPath(); ctx.arc(tx,ty,R*1.55,m0-0.32,m0+0.32); ctx.stroke(); } ctx.restore(); }
+      }
+      if(pid===hover) continue;
+      const al=0.72+0.28*L.open;
+      pill(b.x,b.y,b.w,b.h,edge,al);
+      drawIcon(o.kind,pid,b.x+h/2,b.y+h/2,h*0.27,'#fff',aim);
+      if(L.open>0.05){
+        ctx.save(); ctx.beginPath(); ctx.roundRect(b.x,b.y,b.w,b.h,h/2); ctx.clip(); ctx.globalAlpha=smooth(0.35,0.95,L.open); ctx.font=font; ctx.textAlign='left';
+        ctx.fillStyle='#f2f7f3'; ctx.fillText(text,b.x+h,b.y+h/2+0.5*labU);
+        if(extra){ ctx.fillStyle='#ffcf5c'; ctx.fillText(extra,b.x+h+tw+4*labU,b.y+h/2+0.5*labU); }
+        ctx.restore();
+      }
+    }
+    if(hover>=0&&!isNaN(AT_X[hover])) drawCard(hover,ms,men.get(hover)||[]);
+  }
+  // Pointing at a man: his name, his position and everything he has been told.
+  function drawCard(pid,ms,orders){
+    const lines=orders.map(o=>MAN_KIND[o.kind][3]+(o.target>=0?' '+name(o.target,ms,plain):'')), head=`${shirt(pid,ms)}  ${name(pid,ms,plain)}`, role=byId[pid].role;
+    const lh=14*labU, pad=8*labU, f0=`700 ${(11*labU).toFixed(1)}px ui-sans-serif,system-ui,sans-serif`, f1=`500 ${(10*labU).toFixed(1)}px ui-sans-serif,system-ui,sans-serif`;
+    ctx.font=f0; let w=ctx.measureText(head).width+28*labU; ctx.font=f1; for(const l of lines) w=Math.max(w,ctx.measureText(l).width);
+    w+=2*pad; const h=pad*1.5+lh*(1+lines.length), R=Math.max(6,S*10.5);
+    const x=Math.max(4,Math.min(cvs.width-w-4,AT_X[pid]-w/2)), below=AT_Y[pid]+R+6*labU, y=below+h<cvs.height-4?below:AT_Y[pid]-R-6*labU-h;
+    ctx.beginPath(); ctx.roundRect(x,y,w,h,7*labU); ctx.fillStyle='rgba(8,13,10,.95)'; ctx.fill(); ctx.lineWidth=1.2*labU; ctx.strokeStyle=pid<11?COL.home:COL.away; ctx.stroke();
+    ctx.textBaseline='middle'; ctx.textAlign='left'; ctx.font=f0; ctx.fillStyle='#fff'; ctx.fillText(head,x+pad,y+pad*0.75+lh/2);
+    ctx.textAlign='right'; ctx.font=f1; ctx.fillStyle='#9fb3a7'; ctx.fillText(role,x+w-pad,y+pad*0.75+lh/2);
+    ctx.textAlign='left'; ctx.fillStyle='#e5c874'; lines.forEach((l,i)=>ctx.fillText(l,x+pad,y+pad*0.75+lh*(i+1.5)));
   }
   function drawPlayer(cx,cy,face,fill,num,ctrl){
     // ctrl is a ring alpha 0..1 (cross-faded across possession changes so the
@@ -888,7 +1103,7 @@ function boot(D, opts = {}) {
         main:`<b>${name(e.pid,e.t)}</b>`, where:zone(e.x,e.y)});
     } else if(e.type==='penalty'){
       TOASTS.push({t:e.t,kind:'penalty',icon:'◉',title:'Penalty',
-        main:`${abbr(e.team===0?'home':'away')} awarded`, where:zone(e.x,e.y)});
+        main:`${abbr(e.team===0?'home':'away')} awarded`, where:handballAt(e.t)||zone(e.x,e.y)});
     }
   }
   function spawnToast(m){
@@ -930,6 +1145,7 @@ function boot(D, opts = {}) {
     goals.sort((x,y)=>x.t-y.t); TOASTS.sort((x,y)=>x.t-y.t);
   }
   ingestEvents(EV);
+  indexTactics(); TOASTS.sort((x,y)=>x.t-y.t);
   const elAtBoard=document.getElementById('atboard'), elAtBoardN=document.getElementById('atBoardN'),
         elAtBoardLbl=document.getElementById('atBoardLbl'),
         elAtPill=document.getElementById('atPill'), elAtPillN=document.getElementById('atPillN');
@@ -974,7 +1190,7 @@ function boot(D, opts = {}) {
     const sc=scoreAt(t); elHome.textContent=sc.hs; elAway.textContent=sc.as;
     elTime.textContent=mmss(t); elClockLbl.textContent=`${mmss(t)} / ${mmss(DUR)}`;
     const p=DUR?t/DUR:0; elFill.style.width=(p*100)+'%'; elSeek.value=Math.round(p*1000);
-    updateFeed(t); updateAddedTimeIndicator(t);
+    updateFeed(t); updateAddedTimeIndicator(t); drawLineups(false);
     // COMMIT 10b: show a HALF TIME / FULL TIME banner during the break so the
     // dead-ball pause reads as a scheduled interval, not a stuck sim.
     { const br=breakAt(t); const el=document.getElementById('brk');
@@ -1008,7 +1224,7 @@ function boot(D, opts = {}) {
   function enterReplay(){
     cine.phase='replay'; hideCelebration(); elReplayWm.classList.add('on');
     speed=REPLAY_SPEED;                        // fixed slow-mo for the replay
-    setTime(Math.max(0,cine.goal.t-REPLAY_LEAD),true); last=0;
+    setTime(Math.max(0,cine.goal.t-(tour.on?TOUR_REPLAY_LEAD:REPLAY_LEAD)),true); last=0;
   }
   function endCine(){
     cine.active=false; cine.phase=null;
@@ -1018,10 +1234,120 @@ function boot(D, opts = {}) {
   // skippable: any control aborts the sequence, resuming from the goal moment
   function cancelCine(){ if(!cine.active) return; const gt=cine.goal?cine.goal.t:t; endCine(); t=gt; }
 
+  // ----- highlights -----
+  // The goals, penalties, red cards and shots off the woodwork, filled up with the best chances. Each is
+  // shown from where the move began (the side winning the ball), and two close together make one clip.
+  const HL_LEAD_MIN=4500, HL_LEAD_MAX=10500, HL_TAIL=2800, HL_JOIN=7000, HL_GAP=2500, HL_FILL=9, HL_WORTH=26;
+  const CUT_FADE=240, CUT_HOLD=1500, TOUR_REPLAY_LEAD=4000, TOUR_SLOW=0.4;
+  const elHlBtn=document.getElementById('hlBtn'), elTour=document.getElementById('tour'), elSegs=document.getElementById('segs'), elCut=document.getElementById('cut'),
+        elHlList=document.getElementById('hllist'), elTabFeed=document.getElementById('tabFeed'), elTabHl=document.getElementById('tabHl');
+  let HL=[];
+  const tour={on:false,i:-1,phase:'play',cutT:0,placed:false};
+  const minute = ms => `${Math.floor(ms/60000)+1}'`;
+  const scoreLine = ms => { const s=scoreAt(ms); return `${abbr('home')} ${s.hs}–${s.as} ${abbr('away')}`; };
+  function moveStart(t0,team){
+    const lim=t0-HL_LEAD_MAX; let start=t0-HL_LEAD_MIN, theirs=0;
+    for(let i=frameAt(t0).i;i>0&&FR[i].t>lim;i--){
+      const lt=FR[i].b[4];
+      if(lt>=0 && (lt<11?0:1)!==team){ if(++theirs>5) break; } else theirs=0;   // a touch or two against the run of play is not the end of it
+      if(FR[i].t<start) start=FR[i].t;
+    }
+    for(const e of EV) if((e.type==='goal'||e.type==='kickoff')&&e.t<t0-600&&e.t>start) start=e.t+300;    // never back across a restart
+    return Math.max(0,start);
+  }
+  // A penalty given for handball: who by.
+  function handballAt(ms){ const h=EV.find(e=>e.type==='handball'&&Math.abs(e.t-ms)<50); return h?`handball by ${name(h.pid,h.t)}`:''; }
+  function buildHighlights(){
+    const M=[], shots=[];
+    for(let i=0;i<EV.length;i++){
+      const e=EV[i], who=name(e.pid,e.t), team=e.pid<11?0:1;
+      if(e.type==='goal'){
+        const og=isOwnGoal(e), side=scoringSide(e.t);
+        M.push({t:e.t,w:100,kind:'goal',icon:'⚽',team:side<0?team:side,title:og?'Own goal':'Goal',line:`${who} · ${scoreLine(e.t+1)}`});
+      } else if(e.type==='penalty') M.push({t:e.t,w:80,kind:'penalty',icon:'◉',team,title:'Penalty',line:handballAt(e.t)||`${who} is brought down`});
+      else if(e.type==='red') M.push({t:e.t,w:75,kind:'red',icon:'▮',team:1-team,title:'Red card',line:`${who} is sent off`});
+      else if(e.type==='woodwork') M.push({t:e.t,w:70,kind:'woodwork',icon:'🥅',team,title:'Off the woodwork',line:who?`${who} is denied by the frame`:'Denied by the frame'});
+      else if(e.type==='shot'){
+        let out='', by=-1;
+        for(let j=i+1;j<EV.length&&EV[j].t<e.t+2600;j++){ const k=EV[j].type; if(k==='goal'||k==='woodwork'||k==='save'||k==='block'||k==='shot'){ out=k; by=EV[j].pid; break; } }
+        if(out==='goal'||out==='woodwork'||out==='shot') continue;       // told by the other event
+        const m=Math.hypot((team===0?PW:0)-e.x,PH/2-e.y)/10;
+        shots.push({t:e.t,kind:'chance',icon:'◎',team,w:(out==='save'?64:out==='block'?34:46)-m*1.3,
+          title:out==='save'?'Save':out==='block'?'Blocked':'Chance',
+          line:out==='save'&&by>=0?`${name(by,e.t)} keeps out ${who} from ${Math.round(m)} m`:out==='block'&&by>=0?`${name(by,e.t)} gets in the way of ${who}`:`${who} from ${Math.round(m)} m, off target`});
+      }
+    }
+    shots.sort((a,b)=>b.w-a.w);
+    for(const s of shots) if(M.length<HL_FILL&&s.w>=HL_WORTH) M.push(s);
+    M.sort((a,b)=>a.t-b.t);
+    HL=[];
+    for(const m of M){
+      const p=HL[HL.length-1], start=moveStart(m.t,m.team), end=Math.min(m.t+(m.kind==='goal'?350:HL_TAIL),DUR-40);
+      if(p&&(m.t-p.m.t<HL_JOIN||start<p.end+HL_GAP)){ p.end=Math.max(end,m.t); p.slow.push(m); if(m.w>p.m.w) p.m=m; }
+      else HL.push({start,end,m,slow:[m]});
+    }
+    elHlBtn.hidden=elTabHl.hidden=!HL.length;
+    elTabHl.textContent=`Highlights ${HL.length}`;
+    elSegs.innerHTML=HL.map((c,i)=>`<button data-i="${i}" class="${c.m.kind==='goal'?'goal':''}" aria-label="${c.m.title}, ${minute(c.m.t)}"><i><b></b></i></button>`).join('');
+    elHlList.innerHTML=HL.map((c,i)=>`<button class="ev ${c.m.kind==='goal'?'goal':''}" data-i="${i}"><span class="t">${mmss(c.m.t)}</span><span class="ic">${c.m.icon}</span><span class="tx"><span style="color:${c.m.team===0?COL.home:COL.away}">●</span> <b>${c.m.title}</b><small>${c.m.line}</small></span></button>`).join('');
+  }
+  function showTab(hl){ elTicker.hidden=hl; elHlList.hidden=!hl; elTabFeed.setAttribute('aria-selected',String(!hl)); elTabHl.setAttribute('aria-selected',String(hl)); }
+  function drawTour(){
+    const c=HL[tour.i]; if(!c) return;
+    const bars=elSegs.querySelectorAll('b'); bars.forEach((b,i)=>{ b.style.width = i<tour.i?'100%':i>tour.i?'0':`${(Math.max(0,Math.min(1,(t-c.start)/(c.end-c.start)))*100).toFixed(1)}%`; });
+  }
+  function goClip(i){
+    if(cine.active) endCine();
+    const c=HL[i]; tour.i=i; tour.phase='cut'; tour.cutT=performance.now(); tour.placed=false;
+    elToasts.innerHTML='';
+    document.getElementById('cutMin').textContent=document.getElementById('tourMin').textContent=minute(c.m.t);
+    document.getElementById('cutHd').textContent=document.getElementById('tourHd').textContent=c.m.title;
+    document.getElementById('cutLn').innerHTML=document.getElementById('tourLn').innerHTML=c.m.line;
+    document.getElementById('tourPrev').disabled=i===0; document.getElementById('tourNext').disabled=false;
+    elCut.classList.remove('on'); void elCut.offsetWidth; elCut.classList.add('on');
+    [...elHlList.children].forEach((b,j)=>b.classList.toggle('now',j===i));
+    const row=elHlList.children[i]; if(row&&!elHlList.hidden) elHlList.scrollTop=Math.max(0,row.offsetTop-elHlList.offsetTop-60);
+    if(!playing) play(); else last=0;
+  }
+  function startTour(i=0){
+    if(!HL.length) return;
+    cancelCine(); tour.on=true; elTour.classList.add('on'); elHlBtn.textContent='■ Stop highlights'; showTab(true); goClip(i);
+  }
+  function stopTour(){
+    if(!tour.on&&!elTour.classList.contains('on')) return;
+    tour.on=false; tour.i=-1; elTour.classList.remove('on'); elCut.classList.remove('on'); elHlBtn.textContent='★ Highlights';
+    [...elHlList.children].forEach(b=>b.classList.remove('now'));
+  }
+  // The last clip is over: stop on it, with the result in the bar and the way back.
+  function endTour(){
+    tour.on=false; pause(); elHlBtn.textContent='★ Highlights';
+    elSegs.querySelectorAll('b').forEach(b=>{ b.style.width='100%'; });
+    document.getElementById('tourMin').textContent='FT'; document.getElementById('tourHd').textContent=scoreLine(DUR); document.getElementById('tourLn').textContent='That was the match in highlights';
+    document.getElementById('tourNext').disabled=true;
+  }
+  // Slow motion as the ball is struck or strikes; a goal has its own replay.
+  function tourRate(ms){
+    let k=0;
+    for(const m of HL[tour.i].slow) if(m.kind!=='goal') k=Math.max(k,smooth(-650,-300,ms-m.t)*(1-smooth(650,1000,ms-m.t)));
+    return 1-(1-TOUR_SLOW)*k;
+  }
+  elHlBtn.onclick=()=>{ if(tour.on){ stopTour(); } else startTour(0); };
+  document.getElementById('tourPrev').onclick=()=>{ if(!tour.on) startTour(HL.length-1); else if(tour.i>0) goClip(tour.i-1); };
+  document.getElementById('tourNext').onclick=()=>{ if(!tour.on) return; if(tour.i<HL.length-1) goClip(tour.i+1); else { if(cine.active) endCine(); endTour(); } };
+  document.getElementById('tourEnd').onclick=()=>{ stopTour(); cancelCine(); seekTo(0); play(); };
+  for(const el of [elSegs,elHlList]) el.addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) startTour(+b.dataset.i); });
+  elTabFeed.onclick=()=>showTab(false); elTabHl.onclick=()=>showTab(true);
+
   function loop(now){
     if(!playing) return;
     if(!last) last=now;
-    const dt=(now-last)*speed; last=now;
+    if(tour.on&&tour.phase==='cut'){
+      const k=now-tour.cutT; last=now;
+      if(!tour.placed&&k>=CUT_FADE){ tour.placed=true; setTime(HL[tour.i].start,true); drawTour(); }
+      if(k>=CUT_HOLD){ tour.phase='play'; elCut.classList.remove('on'); }
+      requestAnimationFrame(loop); return;
+    }
+    const dt=(now-last)*speed*(tour.on&&!cine.active?tourRate(t):1); last=now;
     if(cine.active){
       if(cine.phase==='celebrate'){
         render(cine.goal.t);                   // hold + animate the burst
@@ -1037,6 +1363,10 @@ function boot(D, opts = {}) {
       }
     }
     setTime(ended?t+dt:streamStep(dt),false);
+    if(tour.on){
+      if(!cine.active) drawTour();
+      if(!cine.active&&t>=HL[tour.i].end){ if(tour.i<HL.length-1) goClip(tour.i+1); else { endTour(); return; } }
+    }
     requestAnimationFrame(loop);
   }
   // ----- playing a match that is still arriving -----
@@ -1052,13 +1382,14 @@ function boot(D, opts = {}) {
   }
   const elLive=document.getElementById('golive');
   function setFollowing(on){ following=on; elLive.classList.toggle('on',STREAM&&!ended&&!on); }
-  elLive.onclick=()=>{ cancelCine(); setTime(Math.max(0,DUR-260),true); setFollowing(true); if(!playing) play(); };
+  elLive.onclick=()=>{ stopTour(); cancelCine(); setTime(Math.max(0,DUR-260),true); setFollowing(true); if(!playing) play(); };
   // Every control that moves the playhead comes through here.
-  function seekTo(ms){ setTime(ms,true); if(!ended) setFollowing(t>=DUR-900); }
+  function seekTo(ms){ stopTour(); setTime(ms,true); if(!ended) setFollowing(t>=DUR-900); }
   const elPlay=document.getElementById('play');
   function play(){ if(t>=DUR&&ended) setTime(0,true); playing=true; last=0; elPlay.textContent='❚❚ Pause';
     elClockBug.classList.remove('paused'); requestAnimationFrame(loop); }
-  function pause(){ playing=false; elPlay.textContent='▶ Play'; elClockBug.classList.add('paused'); }
+  // Paused, every label opens. Not at once: a jump is a pause, a seek and a play in one go.
+  function pause(){ if(playing){ pausedAt=performance.now(); setTimeout(()=>{ if(!playing&&!cine.active&&FR.length) render(t); },170); } playing=false; elPlay.textContent='▶ Play'; elClockBug.classList.add('paused'); }
   function toggle(){
     // Pausing at the live edge pauses the match itself; rewound, only the playback.
     if(!ended && following && !cine.active && opts.onPause) opts.onPause(playing);
@@ -1093,14 +1424,32 @@ function boot(D, opts = {}) {
     document.documentElement.style.setProperty('--view-scale',s);
     document.getElementById('main').classList.toggle('side',s<=SIDE_BY_SIDE_MAX);
     document.getElementById('zoomlbl').textContent=Math.round(s*100)+'%';
+    measure();
     try{ localStorage.setItem(SCALE_KEY,String(s)); }catch(_){}
   }
   function stepScale(d){ scaleIdx=Math.max(0,Math.min(SCALES.length-1,scaleIdx+d)); applyScale(); }
   document.getElementById('zoom').addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) stepScale(parseInt(b.dataset.z,10)); });
   applyScale();
 
+  // ----- tactics on the pitch, and who that is -----
+  const elTac=document.getElementById('tacBtn');
+  function drawTacButton(){ elTac.hidden=!ORDERS.some(o=>o.men.size); elTac.setAttribute('aria-pressed',String(showTactics)); }
+  function toggleTactics(){ if(elTac.hidden) return; showTactics=!showTactics; try{ localStorage.setItem('footyTacticLabels',showTactics?'1':'0'); }catch(_){} drawTacButton(); if(!playing) render(t); }
+  elTac.onclick=toggleTactics; drawTacButton();
+  function setHover(pid){ if(pid===hover) return; hover=pid; cvs.style.cursor=pid>=0?'help':''; if(!playing) render(t); }
+  cvs.addEventListener('mousemove',e=>{
+    const r=cvs.getBoundingClientRect(), x=(e.clientX-r.left)/r.width*cvs.width, y=(e.clientY-r.top)/r.height*cvs.height;
+    let best=-1, bd=Math.max(16*S,12*labU);
+    for(let i=0;i<22;i++){ const d=Math.hypot(AT_X[i]-x,AT_Y[i]-y); if(d<bd){ bd=d; best=i; } }
+    setHover(best);
+  });
+  cvs.addEventListener('mouseleave',()=>setHover(-1));
+
   window.addEventListener('keydown',e=>{
-    if(e.code==='Space'){ e.preventDefault(); toggle(); }
+    if(e.ctrlKey||e.metaKey||e.altKey) return;
+    if(e.key==='h'||e.key==='H'){ if(!elHlBtn.hidden) elHlBtn.onclick(); }
+    else if(e.key==='t'||e.key==='T'){ toggleTactics(); }
+    else if(e.code==='Space'){ e.preventDefault(); toggle(); }
     else if(e.code==='ArrowRight'){ cancelCine(); pause(); seekTo(t+5000); }
     else if(e.code==='ArrowLeft'){ cancelCine(); pause(); seekTo(t-5000); }
     else if(e.key==='-'){ stepScale(-1); }
@@ -1125,31 +1474,44 @@ function boot(D, opts = {}) {
       const at=Math.max(0,Math.min(w-lw,x-lw/2));
       if(at<free) el.classList.add('bare'); else { el.style.setProperty('--lx',`${(at-x).toFixed(1)}px`); free=at+lw+6; }
     }
+    elMarks.insertAdjacentHTML('beforeend',HL.filter(c=>c.m.kind!=='goal').map(c=>`<div class="tick" style="left:${(c.m.t/DUR*100).toFixed(2)}%"></div>`).join(''));
   }
-  window.addEventListener('resize',drawMarks);
+  window.addEventListener('resize',()=>{ measure(); drawMarks(); if(!playing) render(t); });
+  if(ended) buildHighlights();
   drawMarks();
   // lineups
-  function sideHTML(side){
-    const list = side==='home'?homeIds:awayIds;
+  // The men on the pitch at this moment, each with his instructions and, if he came on, when and for whom.
+  function sideHTML(side,ms){
+    const list = side==='home'?homeIds:awayIds, o=ordersAt(ms), plan=o.team[side==='home'?0:1];
+    const man = r => {
+      const s=SUBS.filter(x=>x.slot===r.id&&x.t<=ms).pop(), told=(o.men.get(r.id)||[]).map(q=>MAN_KIND[q.kind][3]+(q.target>=0?' '+name(q.target,ms):'')).join(', ');
+      return `<li><span class="no">${shirt(r.id,ms)}</span><span class="nm">${name(r.id,ms)}${s?`<span class="on">▲ ${minute(s.t)}</span><small>for ${short(s.out)}</small>`:''}${told?`<small class="ord">${told}</small>`:''}</span><span class="rl">${r.role}</span></li>`;
+    };
     return `<div class="head"><span class="dot" style="background:${side==='home'?COL.home:COL.away}"></span><span class="abbr">${sideName(side)}</span></div>
-      <ul>${list.map(r=>`<li><span class="no">${shirt(r.id)}</span><span class="nm">${short(r.name)}</span><span class="rl">${r.role}</span></li>`).join('')}</ul>`;
+      ${plan.length?`<div class="plan">${plan.join(' · ')}</div>`:''}<ul>${list.map(man).join('')}</ul>`;
   }
-  function drawLineups(){ document.getElementById('homeSide').innerHTML=sideHTML('home'); document.getElementById('awaySide').innerHTML=sideHTML('away'); }
+  let lineupKey='';
+  function drawLineups(force=true){
+    const key=`${SUBS.filter(s=>s.t<=t).length}|${TAC.length?ordersAt(t).since.size+':'+TAC.filter(x=>x.t<=t).length:0}`;
+    if(!force&&key===lineupKey) return; lineupKey=key;
+    document.getElementById('homeSide').innerHTML=sideHTML('home',t); document.getElementById('awaySide').innerHTML=sideHTML('away',t);
+  }
   drawLineups();
 
   if(FR.length) setTime(0,true);      // a stream draws its first frame when it arrives (append)
   window.__seek = (ms) => setTime(ms, true);   // headless screenshot hook
   let marksAt=0;
   return {
-    play, pause, seek:seekTo,
+    play, pause, seek(ms){ cancelCine(); seekTo(ms); },
     get time(){ return t; }, get duration(){ return DUR; },
-    append({frames=[], events=[], subs=[], roster=null, final=null}){
+    append({frames=[], events=[], subs=[], tactics=[], roster=null, final=null}){
       const wasEmpty=!FR.length;
       for(const f of frames) FR.push(f);
       for(const e of events) EV.push(e);
       for(const s of subs){ SUBS.push(s); indexSub(s); }
       if(roster){ setRoster(roster); drawLineups(); }
       ingestFrames(frames); ingestEvents(events);
+      if(tactics.length){ for(const x of tactics) TAC.push(x); indexTactics(); TOASTS.sort((x,y)=>x.t-y.t); drawTacButton(); drawLineups(); }
       if(final) setTotals(final);
       // the marks are placed as a share of a length that keeps growing
       if(events.some(e=>e.type==='goal') || DUR-marksAt>15000){ marksAt=DUR; drawMarks(); }
@@ -1157,7 +1519,7 @@ function boot(D, opts = {}) {
     },
     // The match may be paused from the other end (another manager, a refused command).
     setPaused(on){ if(following && !cine.active && on===playing) (on?pause:play)(); },
-    finish(){ ended=true; setFollowing(false); drawMarks(); },
+    finish(){ ended=true; setFollowing(false); buildHighlights(); drawMarks(); },
   };
 }
 if(DATA) boot(DATA);

@@ -37,7 +37,7 @@ export function registerReplayRoute(app: FastifyInstance): void {
     const nm = db.prepare('SELECT id, name FROM teams WHERE id IN (?, ?)').all(homeId, awayId) as { id: number; name: string }[];
     const nameOf = (t: number, d: string): string => nm.find(x => x.id === t)?.name ?? d;
     // Names and weather travel in a header: the body is the stored document, byte for byte.
-    const info = { home: nameOf(homeId, 'HOME'), away: nameOf(awayId, 'AWAY'), weather: isCup ? 'clear' : weatherForSeed(seed) };
+    const info = { home: nameOf(homeId, 'HOME'), away: nameOf(awayId, 'AWAY'), weather: isCup ? 'clear' : weatherForSeed(seed), side: homeId === teamId ? 'home' : awayId === teamId ? 'away' : null };
     return reply.header('content-type', 'application/json; charset=utf-8').header('content-encoding', 'gzip')
       .header('cache-control', 'private, no-cache').header('x-match', encodeURIComponent(JSON.stringify(info))).send(blob);
   });

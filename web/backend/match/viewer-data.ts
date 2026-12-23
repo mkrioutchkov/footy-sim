@@ -48,7 +48,7 @@ export function viewerData(kind: RecKind, refId: number, seed: number): Buffer |
     try { s = JSON.parse(l) as EngineFrame; } catch { continue; }
     if (typeof s.clockMs !== 'number' || !Array.isArray(s.players)) continue;
     const b = packer.pack(s);
-    doc.frames.push(...b.frames); doc.events.push(...b.events); doc.subs.push(...b.subs);
+    doc.frames.push(...b.frames); doc.events.push(...b.events); doc.subs.push(...b.subs); doc.tactics!.push(...b.tactics);
     if (b.roster) doc.roster = b.roster;   // the last one: the squad at full time, as the engine writes it
     if (b.final) doc.final = b.final;
   }

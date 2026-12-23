@@ -4,6 +4,7 @@
 #   bash tools/replay/make_replay.sh              # seed 13, 35 min
 #   bash tools/replay/make_replay.sh 117 20       # seed 117, 20 min
 #   ARENA=5 bash tools/replay/make_replay.sh 117 10   # arena drill 5
+#   SPEC=match.json bash tools/replay/make_replay.sh  # a match spec: clubs, benches, instructions, its own seed and length
 #
 # The engine writes match.json itself (--replay-out). Only an arena drill still goes through a
 # trace (~8 MB per simulated minute), deleted at the end unless KEEP_TRACE=1. Everything lands
@@ -41,6 +42,9 @@ if [ -n "${ARENA:-}" ]; then
   "./$BIN" "$SEED" "$MINUTES" --arena "$ARENA" --trace "$TRACE" --no-debug $QUIET_FRAMES >/dev/null
   EXPORT_BIN="$TRACE" EXPORT_SEED="$SEED" EXPORT_MINUTES="$MINUTES" EXPORT_ARENA="$ARENA" \
     EXPORT_OUT="$JSON" "$PY" tools/replay/export_arena.py
+elif [ -n "${SPEC:-}" ]; then
+  echo "→ simulating $SPEC ..."
+  "./$BIN" --match "$SPEC" --no-debug $QUIET_FRAMES --replay-out "$JSON" >/dev/null
 else
   echo "→ simulating seed $SEED, ${MINUTES}min ..."
   "./$BIN" "$SEED" "$MINUTES" --no-debug $QUIET_FRAMES --replay-out "$JSON" >/dev/null

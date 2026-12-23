@@ -96,6 +96,14 @@ interface CreateOpts {
   seedPlans?: Partial<Record<Side, Plan | null>>;
 }
 
+// A frame lists both sides' instructions (engine tacticsJSON: a player id, or -1 / -2 for the whole home /
+// away side, comes first). While the match is on, a manager is sent his own and a spectator none.
+export function forSeat(state: Record<string, unknown>, seat: Seat): Record<string, unknown> {
+  if (!Array.isArray(state.tactics)) return state;
+  const away = (who: number): boolean => who === -2 || who > 10;
+  return { ...state, tactics: seat === 'home' || seat === 'away' ? (state.tactics as [number][]).filter(o => away(o[0]) === (seat === 'away')) : [] };
+}
+
 // ── LiveMatch: the shared per-fixture coordinator ─────────────────────────────
 export class LiveMatch {
   private proc: EngineProc;
@@ -195,7 +203,7 @@ export class LiveMatch {
   private sendOne(sub: Subscriber, state: Record<string, unknown>): void {
     if (sub.ws.readyState !== 1) return;
     sub.ws.send(JSON.stringify({
-      ...state, seed: this.seed, speed: this.speed, homeName: this.homeName, awayName: this.awayName,
+      ...forSeat(state, sub.seat), seed: this.seed, speed: this.speed, homeName: this.homeName, awayName: this.awayName,
       weather: weatherForSeed(this.seed), live: true, matchState: this.paused ? 'paused' : state.matchState,
     }));
   }

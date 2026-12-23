@@ -66,6 +66,9 @@ agrees with the trace because the engine is deterministic.
 ~290 MB). `make_replay.sh` deletes the trace when it is done. Everything lands in
 `build/replay/`, which is gitignored.
 
+`SPEC=match.json bash tools/replay/make_replay.sh` plays a match spec instead of a seed (clubs, benches,
+instructions; a side it leaves out is the exhibition one).
+
 ## What the viewer does
 
 `web/frontend/public/viewer.html` is a single-file canvas renderer over those frames.
@@ -109,8 +112,8 @@ Its non-obvious behaviour, all of it earned against a specific observed bug:
   three of seven seed-151 goal cards were mislabeled (50' "Cannavaro" for
   Ronaldo's goal). `name(pid, ms)` walks the slot's substitution log: before a
   sub's instant the man on the pitch is that sub's `out`. All toast, ticker,
-  flash-card and scrubber-mark sites pass their event time; the lineup panel
-  intentionally keeps the end-of-match XI.
+  flash-card and scrubber-mark sites pass their event time, and since Round-58 so
+  does the line-up panel: it lists the men on the pitch at the playhead.
 - **Carried-ball magnetization** (Round-35, owner: "ball seems to teleport a
   tiny amount while at feet"). The engine's carry glue closes each knock at a
   rate cap in 2–4 ticks (~65 ms), so a 0.25–0.5 m dart lands INSIDE one keyframe
@@ -126,12 +129,25 @@ Its non-obvious behaviour, all of it earned against a specific observed bug:
   the shipping renderer in Round-35 — see the section below, which records how the
   port had to differ and why a straight copy measured worse there.
 
+- **Tactic labels** (Round-58, `T`). The document's `tactics` list says which instructions were in
+  force from when, as the engine applied them, so "when losing" comes and goes with the score. A man
+  with one carries its icon (arrows point the way he has been told to go); the words open up near the
+  ball, for a few seconds after a change, and for everybody while paused. Where two would collide the
+  nearer the ball keeps his. Marking draws a line to the man marked. The line-ups list everything,
+  team orders included, and pointing at any player shows his name and his instructions.
+- **Highlights** (Round-58, `H`). Goals, penalties, red cards and shots off the woodwork, filled up
+  to nine with the best chances by outcome and distance. A clip starts where the side won the ball
+  (4.5-10.5 s before), slows down as the ball is struck, and two that overlap become one. Goals keep
+  the celebration with a shorter replay. Any control that moves the playhead ends the tour.
+
 ## In the game
 
 The match screen boots the same page with `FootyViewer.boot(doc, opts)`. A recorded match is handed
 over whole (`GET /api/replay`). A match still being played is streamed: `opts.stream`, then
 `append()` as frames arrive (`web/shared/viewer-pack.ts` packs them), and the playhead rides a
-quarter of a second behind the newest one. There used to be a second, stateful PixiJS renderer for
+quarter of a second behind the newest one. `opts.side` limits the tactic labels to one side: the
+game passes the manager's own, and while a match is on the server sends him only his own
+(`forSeat` in `web/backend/coordinator.ts`). Left out, as in a standalone page, both sides' are shown. There used to be a second, stateful PixiJS renderer for
 the game with its own versions of the fixes above; it was deleted in December 2026 and is in the
 history before that (`web/frontend/renderer.ts`).
 

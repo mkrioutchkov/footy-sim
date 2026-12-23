@@ -6,6 +6,7 @@
 //                          at (?live=1), a re-sim from a shout log (?shouts=1), or a re-sim of a
 //                          fixture nobody recorded
 // and keeps the parts that are the game's and not the viewer's: the title bar, the shout box, errors.
+// The viewer labels each player with his instructions; it is told which side is yours and shows that one.
 import { api } from '../api.ts';
 import type { DirectiveT, PlanT } from '../api.ts';
 import { h } from '../ui/dom.ts';
@@ -18,13 +19,14 @@ interface ViewerApi {
   play(): void; pause(): void; readonly time: number; readonly duration: number;
 }
 interface ViewerWindow extends Window {
-  FootyViewer?: { boot(doc: ViewerDoc, opts?: { stream?: boolean; onPause?: (on: boolean) => void; onSpeed?: (x: number) => void }): ViewerApi };
+  FootyViewer?: { boot(doc: ViewerDoc, opts?: { stream?: boolean; side?: Side | null; onPause?: (on: boolean) => void; onSpeed?: (x: number) => void }): ViewerApi };
 }
 interface TacticsReceipt {
   error?: string; formation?: string; note?: string; changed?: string;
   motivation?: { playerId: number; moraleDelta: number; reaction?: string }[]; plan?: PlanT | null; directives?: DirectiveT[];
 }
 type Weather = 'clear' | 'rain' | 'wind';
+type Side = 'home' | 'away';
 type WatchMessage = EngineFrame & { homeName?: string; awayName?: string; seed?: number; weather?: Weather; tacticsReceipt?: TacticsReceipt; error?: string };
 
 let activeWs: WebSocket | null = null;
@@ -90,12 +92,12 @@ export async function screenWatch(fixtureId: number, shouts = false, live = fals
       const res = await fetch(`/api/replay?${cup ? 'cup' : 'fixture'}=${fixtureId}`);
       if (gone()) return;
       if (res.ok) {
-        const info = JSON.parse(decodeURIComponent(res.headers.get('x-match') ?? '%7B%7D')) as { home?: string; away?: string; weather?: Weather };
+        const info = JSON.parse(decodeURIComponent(res.headers.get('x-match') ?? '%7B%7D')) as { home?: string; away?: string; weather?: Weather; side?: Side | null };
         const doc = await res.json() as ViewerDoc;
         const viewer = await viewerLoaded;
         if (gone()) return;
         const home = info.home ?? 'Home', away = info.away ?? 'Away';
-        const v = viewer.boot({ ...doc, names: { home, away } });
+        const v = viewer.boot({ ...doc, names: { home, away } }, { side: info.side ?? null });
         setInfo(home, away, info.weather, '📹 Recorded', 'This is the match as it was played.');
         if (startMs > 0) v.seek(startMs);   // a report's timeline links to the moment
         ready();
@@ -135,7 +137,7 @@ export async function screenWatch(fixtureId: number, shouts = false, live = fals
     if (!v) {
       const home = msg.homeName ?? 'Home', away = msg.awayName ?? 'Away';
       v = viewer.boot({ ...emptyDoc(msg.seed ?? 0), roster: msg.players.map(p => ({ id: p.id, name: p.name, role: p.role, team: p.team })), names: { home, away } },
-        { stream: true, onPause: (on) => { pausedAt = performance.now(); send({ type: on ? 'pause' : 'resume' }); }, onSpeed: (x) => send({ type: 'speed', value: x }) });
+        { stream: true, side: home === myTeam?.name ? 'home' : away === myTeam?.name ? 'away' : null, onPause: (on) => { pausedAt = performance.now(); send({ type: on ? 'pause' : 'resume' }); }, onSpeed: (x) => send({ type: 'speed', value: x }) });
       if (live) setInfo(home, away, msg.weather, '🔴 LIVE', 'Live match — the result counts.');
       else if (shouts) setInfo(home, away, msg.weather, '⚙ Re-sim', 'Played again from your shouts.');
       else setInfo(home, away, msg.weather, '⚙ Re-simulated', 'Not recorded — played again on the latest engine, so the score may differ from the league table.');
@@ -143,7 +145,7 @@ export async function screenWatch(fixtureId: number, shouts = false, live = fals
     }
     const b = packer.pack(msg);
     if (b.roster) setDirectiveNames(b.roster);
-    if (b.frames.length || b.events.length) v.append(b);
+    if (b.frames.length || b.events.length || b.tactics.length) v.append(b);
     if (box && msg.homeName && typeof msg.possessionPct === 'number') box.possession(msg.homeName === myTeam?.name ? msg.possessionPct : 100 - msg.possessionPct);
     // The match's own state wins (another manager paused it, or a spectator's pause was refused),
     // except for the moment our own click is still on its way there.
