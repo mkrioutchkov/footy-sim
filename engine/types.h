@@ -67,7 +67,8 @@ enum class QualityFlag : uint8_t {
     PhantomDeflection,   // a loose ball turned with nobody near it, or moved further than its speed carries it (round-60, a save that threw it 3m)
     ReceiverBacksOff,    // the man a pass was meant for was moving away from the passer as he took it (round-60)
     PassIntoPresser,     // cut out within 700ms by the man already pressing the passer, in the lane at release (round-60)
-    QuickTurnover        // the ball won and lost again inside 3s of open play (round-60)
+    QuickTurnover,       // the ball won and lost again inside 3s of open play (round-60)
+    TwoManRally          // the same two men swapped the ball a fourth time running (round-61)
 };
 
 inline constexpr std::string_view to_string(Team t) { return t == Team::Home ? "home" : "away"; }

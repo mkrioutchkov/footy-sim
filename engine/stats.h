@@ -299,6 +299,7 @@ class StatsCollector {
     void recordReceiverBacksOff() { receiversBackingOff++; }
     void recordPassIntoPresser() { passesIntoPresser++; }
     void recordQuickTurnover() { quickTurnovers++; }
+    void recordTwoManRally() { twoManRallies++; }
     void recordBallTeleport() { ballTeleports++; }   // loose ball's one-tick position jumped beyond any legal flight (seed 629 0:48)
     // Round-30: an offside award that RELOCATED the ball to the flagged player's
     // feet. awardOffsideFreeKick arms the set piece in the same tick, which
@@ -546,6 +547,7 @@ class StatsCollector {
     int receiversBackingOff = 0;
     int passesIntoPresser = 0;
     int quickTurnovers = 0;
+    int twoManRallies = 0;
     int ballTeleports = 0;
     int ownCornerConcessions = 0;
     int goalsFromFreeKick = 0, goalsFromCorner = 0, goalsFromThrowIn = 0,

@@ -61,7 +61,7 @@ void GameEngine::collectBall(Player& c) {
         }
     }
     if (lastCollectionTeam.has_value() && c.team == *lastCollectionTeam && state.clockMs - lastSameTeamCollectionMs < PING_PONG_WINDOW_MS) {
-        teammatePingPongs++;
+        teammatePingPongs++;   // any quick same-team collection, a man's own knock-ahead included: two_man_rally is the one that means ping-pong
         stats.recordCollection(true);
     }
     // Assist bookkeeping: a fresh controlled touch ends any prior receive

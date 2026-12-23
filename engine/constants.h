@@ -748,6 +748,10 @@ inline constexpr double TACKLE_COMMIT_RAISE    = 0.10;
 inline constexpr double TACKLE_RIDE_BONUS      = 0.18;
 inline constexpr double GK_STRETCH_REACH_COST  = 0.8;      // how much of the way he dived counts as stretch
 inline constexpr double GK_GATHER_MS           = 150.0;    // the ball travels from his gloves to his chest
+// Round-61: the same two men swapping the ball (GameEngine::Rally)
+inline constexpr double RALLY_RETURN_COST      = 0.10;     // giving it straight back
+inline constexpr double RALLY_REPEAT_COST      = 0.25;     // ...and for each time it has already come back
+inline constexpr int    RALLY_MAX_RETURNS      = 2;        // after A-B-A-B it goes to somebody else
 // Round-60 quality flags
 inline constexpr double FLAG_JUMP_SLACK        = 20.0;     // px a loose ball may move in a tick beyond what its speed covers (a kick places it 18)
 inline constexpr double FLAG_TURN_COS          = 0.90;     // ~25 degrees

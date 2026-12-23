@@ -44,6 +44,8 @@ void GameEngine::beginTrackedPass(Player& from, Player& to, bool isCross, bool i
     // the rawDist>240 / rawDist>350 vz rules in passBallTo above.
     pendingPass.isLofted = !isCross && dist(from.x, from.y, to.x, to.y) >= AERIAL_LONG_BALL_DIST
                            && state.ball.vz > 40.0;
+    rally = {from.id, to.id, rally.fromId == to.id && rally.toId == from.id ? rally.returns + 1 : 0};
+    if (rally.returns > RALLY_MAX_RETURNS) stats.recordQualityFlag(QualityFlag::TwoManRally);
     reception = {to.id, from.id, to.x + to.vx * RECEIVE_STRIDE_S, to.y + to.vy * RECEIVE_STRIDE_S};   // Round-60: a caller that aims somewhere else says so after this
     pendingPass.isClear = isClear;   // Round-26: keep Clear releases out of the pass-completion ledger
     // Round-34 census (owner complaint 2, the 0:59 ball): was there already an

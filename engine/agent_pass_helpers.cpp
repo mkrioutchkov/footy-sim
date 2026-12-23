@@ -593,6 +593,15 @@ std::optional<Action> PlayerAI::scorePassToTarget(Player& t, const Perception& p
             + (movingTowardOwnGoal ? 0.06 : 0.0);
         if (bl == 0) sc += 0.02;
     }
+    // Round-61: a wide man with a presser on him and the full-back behind him gave each other the same
+    // safe ball up to seven times running. One return is a normal wall pass. A flat damper was inert
+    // (the Return-pass NOTE in applyTempoBrake); this one grows, then takes the pass off the menu so
+    // that a third man gets it. Two men on him with a tackle coming may still use it.
+    if (engine.rally.fromId == t.id && engine.rally.toId == p.id && !engine.setPiece.armed) {
+        const int returns = engine.rally.returns;
+        if (returns >= RALLY_MAX_RETURNS && !(per.pressureCount >= 2 && oppClosingSoon)) return std::nullopt;
+        sc -= RALLY_RETURN_COST + RALLY_REPEAT_COST * returns;
+    }
     if (t.id == lastPassTargetId) sc -= 0.18;
 
     if (recentPassTarget == t.id && engine.state.clockMs - recentPassTime < 3000.0) sc -= 0.10;

@@ -1298,6 +1298,8 @@ private:
     // Round-60: where the man a pass is meant for takes it (engine_physics.cpp).
     void receptionPoint(const Player& r, double& outX, double& outY);
     struct Reception { int toId = -1, fromId = -1; double aimX = 0.0, aimY = 0.0; } reception;
+    // Round-61: the last pass, and how many in a row before it went straight back between the same two.
+    struct Rally { int fromId = -1, toId = -1, returns = 0; } rally;
     void flagOddities(double jumpDist, double flightDist);
     double longCarry(int id) const;   // Round-60: 0..1, how overdue the man on the ball is
     struct PossessionSpell { bool active = false, won = false; Team team = Team::Home; double sinceMs = 0.0; } possessionSpell;

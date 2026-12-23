@@ -51,6 +51,7 @@ QualityFlag qualityFlagFromStr(std::string_view s) {
     if (s == "phantom_deflection") return QualityFlag::PhantomDeflection;
     if (s == "receiver_backs_off") return QualityFlag::ReceiverBacksOff;
     if (s == "pass_into_presser") return QualityFlag::PassIntoPresser;
+    if (s == "two_man_rally") return QualityFlag::TwoManRally;
     if (s == "quick_turnover") return QualityFlag::QuickTurnover;
     return QualityFlag::Unknown;
 }
