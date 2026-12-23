@@ -32,6 +32,7 @@ struct PassLook {
     double nearestOppRecv = 1e9;  // nearest opponent to the RECEIVE point
     int receiverPressure = 0;
     bool keeperOutlet = false;    // target is our GK, as urgent need or deliberate recycle
+    double presserCost = 0.0;      // Round-53: completion lost to a man on the boot who is beside the lane, not in it
 };
 
 // Filters a candidate pass target and, when it survives, records the geometry and
@@ -90,6 +91,7 @@ bool PlayerAI::passTargetGates(Player& t, const Perception& per,
 
     int bl = 0;
     int onBootBl = 0;
+    double presserCost = 0.0;
     int blClosing = 0;
     double laneRisk = 0.0;
     // Round-28 C2(b): accumulate a per-blocker DEPTH factor (0 at the edge of the
@@ -147,8 +149,16 @@ bool PlayerAI::passTargetGates(Player& t, const Perception& per,
         // kills that lane outright. Every other lane he is simply not in.
         // `along` is his projection on the lane, unclamped, in px.
         double along = ((o.x - p.x) * dx + (o.y - p.y) * dy) / laneLen;
-        bool escortOffLane = o.id == jockeyEscortId && dist(o.x, o.y, p.x, p.y) < JOCKEY_LOCK_RADIUS
-            && (along <= 0.0 || perp >= JOCKEY_ESCORT_LANE_PERP);
+        // Round-53: the same question for EVERY man on the passer's boot, not only the
+        // escort of an armed lock. Unlocked pressers were still blocking all 360 degrees
+        // and dropped half of all targets, so a man under contact had nothing to do but
+        // keep the ball. A lane close beside him is not free, though: see presserCost.
+        double passerDist = dist(o.x, o.y, p.x, p.y);
+        bool offLane = along <= 0.0 || perp >= JOCKEY_ESCORT_LANE_PERP;
+        bool lockEscort = o.id == jockeyEscortId;
+        bool escortOffLane = offLane && passerDist < (lockEscort ? JOCKEY_LOCK_RADIUS : PRESSER_ON_BOOT_RADIUS);
+        if (escortOffLane && !lockEscort && along > 0.0 && perp < effBlocker)
+            presserCost += PRESSER_LANE_COST * clamp((effBlocker - perp) / (PASS_BLOCKER_PERP - JOCKEY_ESCORT_LANE_PERP), 0.0, 1.0);
         // Step-in RACE (watched replay seed 111 1:13): an ALREADY-CLOSING mid-lane
         // defender who reaches his gate before the ball does is a blocker, however
         // far his static perp is. Messi at perp 58.6 closing 47px/s sat ~10px
@@ -192,7 +202,9 @@ bool PlayerAI::passTargetGates(Player& t, const Perception& per,
         // (passes straight into a marker 17px away looked like normal
         // 1-blocker passes). t2<0.5 so it's a body in FRONT of the passer,
         // not one hovering by the receiver.
-        if (perp < 17.0 && t2 < 0.5 && dist(o.x, o.y, p.x, p.y) < pbRadius) pointBlank++;
+        // Round-53: `along` too. t2 is clamped, so a man right BEHIND the kick read as
+        // standing in it and vetoed the lane.
+        if (perp < 17.0 && t2 < 0.5 && passerDist < pbRadius && along > 0.0) pointBlank++;
         // TOMBSTONE (seed 133 0:04, presser at the boot stepping across the
         // release): pricing these harder was tried twice — a pointBlank veto
         // (completion -7.0pts, marathon carries 8.5->16) and a graded double
@@ -247,7 +259,7 @@ bool PlayerAI::passTargetGates(Player& t, const Perception& per,
     if (receiverPressure >= 3) return false;
 
     look = PassLook{d, dx, dy, ls, fp, rs, rr, bl, blClosing, blDepthSum,
-                    laneRisk, nearestOppRecv, receiverPressure, keeperOutlet};
+                    laneRisk, nearestOppRecv, receiverPressure, keeperOutlet, presserCost};
     return true;
 }
 
@@ -286,7 +298,7 @@ std::optional<Action> PlayerAI::scorePassToTarget(Player& t, const Perception& p
     // (through-ball chip loft rationale untouched).
     if (blClosing > bl) blClosing = bl;
     double base = d > 170.0 ? 0.18 : 0.23;
-    double blCost = bl * base + blClosing * base * 0.45;
+    double blCost = bl * base + blClosing * base * 0.45 + look.presserCost;
     // C2(b): scale the per-blocker cost by (1 + 0.5*depth) for an UNPRESSED
     // passer only — a calm build-up ball threaded past a dead-center body is
     // riskier than the flat count says. CAP the surcharge at one dead-center

@@ -467,8 +467,8 @@ inline constexpr double GK_CLAIM_PACE_PUNCH  = 320.0;  // above this, force a pu
 // ── Tackle ── (the old tackle-outcome model — TACKLE_BASE/SKILL_WEIGHT/
 // CARRIER_CONTROL/CONTROL_BASE/CONTROL_MAX — was removed as dead after the rework;
 // only the live foul-probability constants remain.)
-inline constexpr double TACKLE_FOUL_FROM_BEHIND = 0.19;   // Round-51: 0.11 -> 0.19. Set when committed tackles ran ~700-830/90; Rounds 24-39 cut them to ~415 and fouls fell with them to ~11.6/match (real ~21)
-inline constexpr double TACKLE_FOUL_NORMAL      = 0.085;  // Round-51: 0.048 -> 0.085, re-anchored to the post-Round-39 tackle volume (see FROM_BEHIND)
+inline constexpr double TACKLE_FOUL_FROM_BEHIND = 0.32;   // Round-53: 0.19 -> 0.32, tackles fell from ~426 to ~286 once pressed men could pass. Round-51: 0.11 -> 0.19. Set when committed tackles ran ~700-830/90; Rounds 24-39 cut them to ~415 and fouls fell with them to ~11.6/match (real ~21)
+inline constexpr double TACKLE_FOUL_NORMAL      = 0.145;  // Round-53: 0.085 -> 0.145, the same re-anchoring. Round-51: 0.048 -> 0.085, re-anchored to the post-Round-39 tackle volume (see FROM_BEHIND)
 // Deliberate (cynical) foul: the last man, beaten on a transition break OUTSIDE
 // the box, hauls the carrier down to stop the counter — a yellow, never a
 // penalty (the band starts beyond the box, so the award path is always a free
@@ -645,6 +645,17 @@ inline constexpr double JOCKEY_LOCK_SPREAD_MS    = 1000.0; // plus up to this, k
 inline constexpr double JOCKEY_LOCK_MAX_PROGRESS = 40.0;   // px of net forward gain this carry: a carry that is going somewhere is not a stand-off
 inline constexpr double JOCKEY_LOCK_OPP_GOAL_MIN = 340.0;  // not in the final third — the same line the marathon release spares, for the same reason (shots are built there)
 inline constexpr double JOCKEY_ESCORT_LANE_PERP  = 17.0;   // the escort blocks a lane only if the ball would physically have to pass him: body (12) + ball (4.5), the point-blank veto's own radius
+
+// ── Round-53: who holds the ball, and for how long (agent_pass_helpers.cpp, agent.cpp applyCarrierScoreBias) ──
+// It ran backwards: a man with nobody within 7 m released after 1.1 s, a man with an
+// opponent inside 2 m kept it for 3.9 s. The presser counted as a blocker on EVERY lane
+// (the Round-43 geometry, true of any man that close and not only of a locked escort), so
+// under contact 0.2 passes per look survived against 1.2 for a free man.
+inline constexpr double PRESSER_ON_BOOT_RADIUS = 34.0;    // this near the passer a man blocks only the lanes the ball would have to pass him on
+inline constexpr double PRESSER_LANE_COST      = 0.14;    // completion lost on a lane he is close to but not in, fading out at the blocker radius
+inline constexpr int    MIDFIELD_BEAT_TICKS    = 90;      // an ordinary midfield pass waits this long (+-DWELL_JITTER_TICKS): a touch, a look, the ball
+inline constexpr double MIDFIELD_BEAT_OPP_DIST = 24.0;    // unless a man is this close
+inline constexpr double MIDFIELD_BEAT_PROGRESS = 0.75;    // share of the pitch it applies up to; the final third keeps its own tempo
 
 // ── Round-44: restart repositioning (engine.cpp capRestartMovement) ──
 // The most any non-taker may travel in one tick while a set piece is armed, as a

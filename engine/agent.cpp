@@ -640,6 +640,13 @@ void PlayerAI::applyTempoBrake(Action& x, const Perception& per, double progress
         // not this gate.
         if (ht < 80 && progress < PITCH_W * 0.42)
             x.score -= 2.0;
+        // Round-53: and in midfield, now that a pressed man can release. The Notch-2
+        // failure above was a zone where most holds were stuck behind the presser
+        // geometry; with that fixed the median ordinary midfield pass left after
+        // 0.97s and this gate is what brings the tempo back.
+        else if (ht < MIDFIELD_BEAT_TICKS && per.nearestOpponentDist > MIDFIELD_BEAT_OPP_DIST
+                 && progress < PITCH_W * MIDFIELD_BEAT_PROGRESS)
+            x.score -= 2.0;
         // Return-pass damper NOTE (2026-07-04 audit: PINGPONG A<->B x5
         // in 5s): a −0.22 penalty for returning the ball to
         // runtime[me].lastReceiveFrom within 2.5s (unpressed, non-killer,
