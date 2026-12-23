@@ -331,13 +331,13 @@ inline constexpr double GK_SAVE_MIN             = 0.09;   // 0.05->0.09: even a 
 // Save-ROLL ceiling. NOTE: measured a near-no-op on goal rate — the keeper saves
 // mostly by physically COLLECTING the ball (the tracker), not this roll, so this
 // is NOT the scoring throttle. Kept named (was a stray 0.84 literal in engine_gk).
-inline constexpr double GK_SAVE_MAX             = 0.90;   // Round-52: 0.76 -> 0.90, now that only a set keeper with time to react gets near it
+inline constexpr double GK_SAVE_MAX             = 0.94;   // Round-54: 0.90 -> 0.94. Round-52: 0.76 -> 0.90, now that only a set keeper with time to react gets near it
 // ── Round-52: what he can reach ── saveChance = sqrt(cover) * (GK_SAVE_COVER_W + GK_SAVE_REACT_W * react).
 // cover: how much of his reach is left over once he is at the ball, measured where it PASSES HIM.
 // react: 0 with GK_REACT_T0 seconds of flight, 1 with GK_REACT_T1; it also rations the dive.
 inline constexpr double GK_REACT_T0             = 0.08;
 inline constexpr double GK_REACT_T1             = 0.50;
-inline constexpr double GK_SAVE_COVER_W         = 0.72;
+inline constexpr double GK_SAVE_COVER_W         = 0.86;   // Round-54: 0.72 -> 0.86. Shots straight at him from ~10m were saved 46% of the time. 1.0 was A/B'd too and changes nothing more: reach, not this weight, decides the rest
 inline constexpr double GK_SAVE_REACT_W         = 0.75;
 // ── Round-52: where he stands ── (engine_gk.cpp updateOneGK)
 inline constexpr double GK_STAND_DEPTH_FRAC     = 0.24;   // off his line, as a share of the ball's distance: 4m out for a 16m shot (was 0.52: 8-9m)

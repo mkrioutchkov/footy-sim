@@ -319,6 +319,21 @@ void GameEngine::resetSlotRuntime(int slotId) {
     runtime[slotId] = PlayerRuntime{};
 }
 
+// Round-54: how well a reserve suits the shirt he would be given. The pick used to be the
+// highest speed + passing + tackling + positioning whoever was going off, which favours
+// defenders: Cannavaro came on for Ronaldo and played centre-forward.
+static double reserveFit(Role role, const PlayerAttributes& a) {
+    switch (role) {
+        case Role::CB: return a.tackling + a.positioning;
+        case Role::FB: return a.tackling + 0.5 * a.speed + 0.5 * a.stamina;
+        case Role::CM: return a.passing + 0.5 * a.creativity + 0.5 * a.stamina;
+        case Role::WM: return a.speed + a.creativity;
+        case Role::CF: return a.shooting + 0.5 * a.speed + 0.5 * a.creativity;
+        case Role::GK: return a.handling + a.positioning;
+    }
+    return 0.0;
+}
+
 void GameEngine::updateSubstitutions() {
     // Manager check on a coarse cadence (deterministic — clock-driven). A team
     // brings someone on for an injured player immediately, or for a spent one
@@ -367,14 +382,14 @@ void GameEngine::updateSubstitutions() {
             }
         }
         if (!worst) continue;
-        // Pick the freshest unused bench player.
+        // Pick the unused bench player who best fits the position he is taking over.
         BenchPlayer* best = nullptr;
-        double bestRating = -1.0;
+        double bestFit = -1.0;
         for (auto& b : bench[t]) {
             if (b.used) continue;
-            double r = b.attrs.speed + b.attrs.passing + b.attrs.tackling + b.attrs.positioning;
-            if (r > bestRating) {
-                bestRating = r;
+            double fit = reserveFit(worst->role, b.attrs);
+            if (fit > bestFit) {
+                bestFit = fit;
                 best = &b;
             }
         }
