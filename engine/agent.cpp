@@ -568,7 +568,9 @@ void PlayerAI::applyTempoBrake(Action& x, const Perception& per, double progress
         && x.audit.forwardProgress > 60.0
         && x.audit.expectedCompletion > 0.72
         && x.audit.blockers <= 1
-        && x.audit.receiverPressure <= 1;
+        && x.audit.receiverPressure <= 1
+        // Round-57: a "fast transition" is one: otherwise he looks first, like everybody else.
+        && (holdTicks >= LINE_BREAK_LOOK_TICKS || engine.state.clockMs < engine.transitionUntilMs);
     // Only TIGHT pressure lifts the dwell: a jockeying container 3-4m off
     // (the measured-press standoff) doesn't force a release — a defender
     // arriving at touching distance, or two bodies closing in, does.
@@ -581,7 +583,9 @@ void PlayerAI::applyTempoBrake(Action& x, const Perception& per, double progress
     // valve only when the tackler is already at contact — measured
     // match-wide, deep defenders released at 22-28px on all nine holds,
     // two of them turnovers (seed 129 0:40, 4:01).
-    bool tightPress = per.nearestOpponentDist < 20.0 || pc >= 2
+    // Round-57: "two bodies closing in" means one of them is nearly there. Counting any two
+    // within 6m let 340 passes a match skip the dwell with nobody near the ball.
+    bool tightPress = per.nearestOpponentDist < 20.0 || (pc >= 2 && per.nearestOpponentDist < TWO_MEN_PRESS_DIST)
         || (tackleComing && progress < PITCH_W * 0.42);
     // A panic Clear is never "composing" — braking it (esp. the −2.0
     // hard gate below: Clear is a Pass, deep zone, fresh touch — all
@@ -597,7 +601,7 @@ void PlayerAI::applyTempoBrake(Action& x, const Perception& per, double progress
     // a clearance takes a settling touch like anyone else.
     bool panicClear = (x.purpose == ActionPurpose::Clear && (tightPress || tackleComing))
         || (x.purpose == ActionPurpose::KeeperBackpass
-            && (tackleComing || pc >= 2));
+            && (tackleComing || (pc >= 2 && per.nearestOpponentDist < TWO_MEN_BACKPASS_DIST)));
     // Round-46 (seed-1110 audit: one in five own-third touches lasted EXACTLY 80
     // ticks, 52% of clearances fired on the gate tick, deep build-up released on a
     // 1.33s beat): every threshold below was a constant, so every calm receiver in
@@ -638,7 +642,8 @@ void PlayerAI::applyTempoBrake(Action& x, const Perception& per, double progress
         // the wider zone only perturbed. 0.42 is the sweet spot; the next
         // tempo lever should be receiver-side (first-touch redirects),
         // not this gate.
-        if (ht < 80 && progress < PITCH_W * 0.42)
+        // Round-57: with nobody near him the wait is DEEP_BEAT_FREE_TICKS.
+        if (ht < (per.nearestOpponentDist > MIDFIELD_BEAT_OPP_DIST ? DEEP_BEAT_FREE_TICKS : DEEP_BEAT_TICKS) && progress < PITCH_W * 0.42)
             x.score -= 2.0;
         // Round-53: and in midfield, now that a pressed man can release. The Notch-2
         // failure above was a zone where most holds were stuck behind the presser
@@ -793,6 +798,15 @@ void PlayerAI::executeAction(Action& a, double sdt, SmallVector<Action, 48>& act
         return;
     }
 
+    // Round-57: a man sent in behind goes. A third of his ticks went on whatever spot he had
+    // picked before he was sent.
+    if (a.type == ActionType::Position && engine.isBreaking(p.id)) {
+        if (const auto* run = engine.assignmentFor(p.id)) {
+            a.posX = run->targetX;
+            a.posY = run->targetY;
+            a.purpose = ActionPurpose::Task;
+        }
+    }
     lastActionType = a.type;
     lastPurpose = a.purpose;
     lastTargetId = a.target ? a.target->id : -1;

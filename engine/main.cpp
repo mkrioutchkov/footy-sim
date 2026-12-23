@@ -143,6 +143,7 @@ void parseDirectives(const nlohmann::json& arr, std::vector<GameEngine::Directiv
         else if (k == "pen_taker")         dir.kind = DK::PenTaker;
         else if (k == "long_throw_taker")  dir.kind = DK::LongThrowTaker;
         else continue;                  // unknown directive — ignore
+        dir.name = k;
         dir.teamScope = team ? static_cast<int>(num(d, "teamScope", 0)) : -1;
         dir.targetId = static_cast<int>(num(d, "targetId", -1));
         dir.intensity = num(d, "intensity", 1.0);
@@ -275,6 +276,7 @@ int main(int argc, char* argv[]) {
     if (frameSample > 0 && summaryOnly) { std::cerr << "--frame-sample is incompatible with --summary\n"; return 1; }
 
     GameEngine engine;
+    std::string homeName, awayName;   // for the replay file only
 
     // Data-driven match: rosters + tactics from a JSON spec (the FM-style game).
     if (!matchPath.empty()) {
@@ -291,10 +293,15 @@ int main(int argc, char* argv[]) {
             if (w == "wind") engine.weather = 2;
             else if (w == "rain" || w == "wet") engine.weather = 1;
         }
-        loadTeam(spec["home"], engine.homeRoster, engine.baseConfig[0]);
-        loadTeam(spec["away"], engine.awayRoster, engine.baseConfig[1]);
+        // A side the spec leaves out is the exhibition one (so a spec can be nothing but a plan).
+        if (spec.contains("home")) loadTeam(spec["home"], engine.homeRoster, engine.baseConfig[0]);
+        if (spec.contains("away")) loadTeam(spec["away"], engine.awayRoster, engine.baseConfig[1]);
         if (spec.contains("directives") && spec["directives"].is_array())
             parseDirectives(spec["directives"], engine.directives);
+        if (spec.contains("home") && spec.contains("away")) {
+            homeName = spec["home"].value("name", "");
+            awayName = spec["away"].value("name", "");
+        }
         // Timed plan changes (P2): [{atMs, directives:[...]}], applied when the
         // clock reaches atMs. The watch flow records the manager's mid-match
         // edits here so the match replays identically.
@@ -440,6 +447,8 @@ int main(int argc, char* argv[]) {
     }
 
     ReplayWriter replay;
+    replay.homeName = homeName;
+    replay.awayName = awayName;
     if (!replayOutPath.empty() && !replay.open(replayOutPath, seed)) {
         std::cerr << "Failed to open replay file: " << replayOutPath << "\n";
         return 1;

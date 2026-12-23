@@ -322,6 +322,7 @@ void PlayerAI::scorePositioning(const Perception& per, SmallVector<Action, 48>& 
         };
         int ti = static_cast<int>(task->role);
         double ts = (ti >= 0 && ti < 25) ? taskScores[ti] : 0.80;
+        if (engine.isBreaking(p.id)) ts = BREAK_RUN_TASK_SCORE;
         options.push_back(Action{ActionType::Position, ts, nullptr, task->targetX, task->targetY,
                                  ActionPurpose::Task});
     }

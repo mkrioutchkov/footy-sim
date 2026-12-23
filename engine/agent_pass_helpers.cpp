@@ -1225,7 +1225,15 @@ void PlayerAI::scoreThroughBallFamily(Player& t, const Perception& per, double f
         // real forward velocity, exactly as ledRunnerLoft already does.
         && (t.vx * fd) > 16.0
         && completion >= 0.48;
-    if ((!isWideDelivery && releasedRunner && goodThroughWindow) || cleanKillerBall || cmKillerBall || genuinelyOpenAdvanced || ledRunnerLoft || overTheTop) {
+    // Round-57: a forward has gone for the space behind. Hold the ball until he looks level with the last
+    // man, then play it: too early and the run is wasted, a shade late and the flag goes up.
+    const bool breaking = engine.isBreaking(t.id);
+    const double seenGap = onsideGap + (breaking ? engine.breakRun[teamIndex(p.team)].misjudge : 0.0);
+    if (breaking && seenGap > BREAK_PASS_EARLY) { sc -= BREAK_PASS_HOLD; return; }
+    const bool breakingRunner = breaking && !isWideDelivery && blEff <= 1 && fpEff > 40.0
+        && seenGap > -BREAK_PASS_LATE && nearestOppProj > BREAK_PASS_MIN_ROOM && completion >= BREAK_PASS_MIN_CHANCE;
+    if (breakingRunner) sc += BREAK_PASS_BONUS;
+    if (breakingRunner || (!isWideDelivery && releasedRunner && goodThroughWindow) || cleanKillerBall || cmKillerBall || genuinelyOpenAdvanced || ledRunnerLoft || overTheTop) {
         pur = ActionPurpose::Through;
         if (genuinelyOpenAdvanced) sc += 0.14;   // capped re-rank so the open forward ball beats the safe square
         if (ledRunnerLoft) sc += 0.15;           // the visible runner gets the ball into his path

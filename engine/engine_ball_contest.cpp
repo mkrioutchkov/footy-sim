@@ -708,6 +708,8 @@ void GameEngine::resolveBallContact(double sec) {
                 lastLooseOrigin = LooseOrigin::ShotBlock;
                 stats.recordPenaltyAwarded();
                 emitEvent("handball", contact->x, contact->y, contact->id, shot.shooterId);
+                // The feed, the match report and the recording's pinned frames all go by "penalty".
+                emitEvent("penalty", ownGoalXFor(contact->team) + fdFor(contact->team) * PENALTY_SPOT_FROM_GOAL, PITCH_H / 2.0, shot.shooterId);
                 awardSetPiece(SetPiece::Penalty, shot.team);
             } else if (!hbInBox && rng.random() < 0.022) {
                 // Law 12 completeness: the OUT-of-box block handball — a direct

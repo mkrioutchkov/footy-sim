@@ -134,6 +134,7 @@ public:
         CondScore scoreState = CondScore::Any;      // active only in this score state
         int scoreBy = 0;                            // ...by at least N goals (0 => any margin)
         CondPhase phase = CondPhase::Any;           // active only in this possession phase (in/out/transition)
+        std::string name;                           // the kind as the spec wrote it, for the viewer's labels only
     };
     // Timed plan changes (P2): each entry REPLACES the active directive set once
     // the clock reaches atMs. The match is then a pure function of seed + this
@@ -232,6 +233,7 @@ public:
     [[nodiscard]] uint32_t rngState() const { return rng.getState(); }
     void setRngState(uint32_t v) { rng.setState(v); }
     std::string getJSON() const;
+    [[nodiscard]] std::string tacticsJSON() const;   // the instructions in force now (engine_defense.cpp)
     // --frame-sample N (main.cpp): 0 = every frame is emitted, the default, and getJSON is
     // then byte-identical to before. When > 0 getJSON stamps each frame "frameSample": N so a
     // consumer can tell an already-thinned stream from a full one — the web capture thins a
@@ -1140,8 +1142,23 @@ private:
     void assignDefensiveRoles(Team team, Player& carrier);
     // Wake the in-possession team's off-ball runners: designate up to 3 attacking
     // roles (RunAhead/InsideRun/Overlap/AdvanceMidfield) so the dormant assignment-
-    // gated pass bonuses + run-target overrides fire. Pure geometry, no rng.
+    // gated pass bonuses + run-target overrides fire. Pure geometry, no rng (except
+    // the passer's misjudgement of a run in behind, below).
     void assignAttackingRoles(Team team, Player& carrier);
+    // Round-57: a forward sprinting off the last defender's shoulder, one per side at a time.
+    struct BreakRun {
+        int runnerId = -1;
+        double endMs = 0.0;       // he gives it up at this time
+        double nextMs = 0.0;      // no new run before this
+        double y = 0.0;           // the hole he runs through
+        double misjudge = 0.0;    // how far the passer's eye is out on this one (+: he looks more onside than he is)
+        int count = 0;
+    };
+    std::array<BreakRun, 2> breakRun{};
+    [[nodiscard]] bool isBreaking(int id) const {
+        return id >= 0 && (breakRun[0].runnerId == id || breakRun[1].runnerId == id);
+    }
+    void updateBreakRun(Team team, const Player& carrier, double line);
     void setAssignment(Player& player, DefensiveTask role, double x, double y, int opponentId=-1);
     SmallVector<DefenseContext::Rated, 12> rankDefenders(Team team, Player& carrier);
     void assignPrimaryPress(DefenseContext& ctx, Player& carrier);
@@ -1229,6 +1246,8 @@ private:
     std::array<double, 22> baseHomeY = {};
     bool baseHomeXCaptured = false;
     void applyDirectives();
+    // Do this directive's time window and score condition hold for that side now?
+    [[nodiscard]] bool directiveInForce(const Directive& d, Team team) const;
 
     void createHomeTeam();
     void createAwayTeam();

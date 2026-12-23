@@ -125,6 +125,35 @@ void GameEngine::applyLiveCommands() {
     }
 }
 
+bool GameEngine::directiveInForce(const Directive& d, Team team) const {
+    const int minute = static_cast<int>(state.clockMs / 60000.0);
+    if (minute < d.fromMin || minute > d.toMin) return false;   // default 0..1000 => whole match
+    if (d.scoreState == CondScore::Any) return true;
+    const int diff = team == Team::Home ? state.homeScore - state.awayScore
+                                        : state.awayScore - state.homeScore;
+    const int n = std::max(1, d.scoreBy);
+    return (d.scoreState == CondScore::Winning && diff >= n)
+        || (d.scoreState == CondScore::Drawing && diff == 0)
+        || (d.scoreState == CondScore::Losing  && diff <= -n);
+}
+
+// The instructions in force now, for whoever draws the match: [[who, kind, target, strength], ...] with
+// who = a player id, or -1 / -2 for the whole home / away side. The possession phase is left out on
+// purpose: an order that only counts on the ball is still his order, and the label would flicker.
+std::string GameEngine::tacticsJSON() const {
+    std::string out = "[";
+    char buf[96];
+    for (const auto& d : directives) {
+        const bool team = d.teamScope >= 0;
+        if (!team && (d.playerId < 0 || d.playerId >= static_cast<int>(state.players.size()) || state.players[d.playerId].sentOff)) continue;
+        const Team side = team ? (d.teamScope == 0 ? Team::Home : Team::Away) : state.players[d.playerId].team;
+        if (!directiveInForce(d, side)) continue;
+        std::snprintf(buf, sizeof buf, "%s[%d,\"%s\",%d,%.2f]", out.size() > 1 ? "," : "", team ? -1 - d.teamScope : d.playerId, d.name.c_str(), d.targetId, d.intensity);
+        out += buf;
+    }
+    return out + "]";
+}
+
 void GameEngine::applyDirectives() {
     directiveBias.fill({});
     dialOverride = {};      // reset team-wide dial deltas each tick (clock-driven)
@@ -155,7 +184,6 @@ void GameEngine::applyDirectives() {
     // live-inject ≡ timeline-replay, no 1-tick offset. Empty queue / non-live = no-op (byte-identical).
     applyLiveCommands();
     if (directives.empty()) return;
-    int minute = static_cast<int>(state.clockMs / 60000.0);
     for (const auto& d : directives) {
         // Resolve the team this directive concerns (for the score condition and
         // for team-scoped dial commands). Player-scoped directives resolve a
@@ -169,18 +197,8 @@ void GameEngine::applyDirectives() {
             if (!p) continue;
             team = p->team;
         }
-        // Condition: time window (default 0..1000 => whole match).
-        if (minute < d.fromMin || minute > d.toMin) continue;
-        // Condition: score state for the concerned team.
-        if (d.scoreState != CondScore::Any) {
-            int diff = team == Team::Home ? state.homeScore - state.awayScore
-                                          : state.awayScore - state.homeScore;
-            int n = std::max(1, d.scoreBy);
-            bool ok = (d.scoreState == CondScore::Winning && diff >= n)
-                   || (d.scoreState == CondScore::Drawing && diff == 0)
-                   || (d.scoreState == CondScore::Losing  && diff <= -n);
-            if (!ok) continue;
-        }
+        // Conditions: time window and score state for the concerned team.
+        if (!directiveInForce(d, team)) continue;
         // Condition: possession PHASE for the concerned team (gates counter_press / play-out-from-back /
         // transition behaviours). inPoss = the ball controller is on this team; transition = recent turnover.
         if (d.phase != CondPhase::Any) {
@@ -348,22 +366,80 @@ void GameEngine::updateTeamAssignments() {
     auditTacticalCoverage(*carrier);
 }
 
+// Round-57: start, keep going or give up the run in behind (constants.h BREAK_RUN_*).
+void GameEngine::updateBreakRun(Team team, const Player& carrier, double line) {
+    BreakRun& run = breakRun[teamIndex(team)];
+    breakRun[1 - teamIndex(team)].runnerId = -1;   // the other side has lost the ball
+    const double fd = fdFor(team), cy = PITCH_H / 2.0;
+    if (run.runnerId >= 0) {
+        const Player* r = playerById(run.runnerId);
+        const double past = r ? (r->x - line) * fd : 0.0;
+        if (!r || r->sentOff || r->id == carrier.id || state.clockMs > run.endMs || past > BREAK_RUN_PAST_LINE) {
+            run.runnerId = -1;
+            run.nextMs = state.clockMs + BREAK_RUN_WAIT_MS + ((run.count * 7919) % 5) * 700.0;
+        }
+        return;
+    }
+    if (state.clockMs < run.nextMs || state.clockMs - phase.lastKickoffMs < BREAK_RUN_KICKOFF_MS) return;
+
+    // Is there a pass to run for? The man on the ball is set, facing upfield and free, with grass behind the line.
+    const double advance = (carrier.x - ownGoalXFor(team)) * fd / PITCH_W;
+    if (advance < BREAK_RUN_MIN_ADVANCE || advance > BREAK_RUN_MAX_ADVANCE || roles::isGoalkeeper(carrier.role)) return;
+    if (state.clockMs - runtime[carrier.id].controlStartMs < BREAK_RUN_LOOK_MS) return;
+    if (std::cos(carrier.facing) * fd < 0.25) return;
+    if (std::abs(goalXFor(team) - line) < BREAK_RUN_MIN_SPACE) return;
+    for (const auto& o : state.players)
+        if (o.team != team && !o.sentOff && dist(o.x, o.y, carrier.x, carrier.y) < BREAK_RUN_PASSER_ROOM) return;
+
+    // The forward nearest the line, the more central of two.
+    const Player* best = nullptr;
+    double bestV = 1e9;
+    for (const auto& p : state.players) {
+        if (p.team != team || p.sentOff || p.id == carrier.id || !roles::isAttacker(p.role)) continue;
+        const double gap = (line - p.x) * fd, d = dist(p.x, p.y, carrier.x, carrier.y);
+        if (gap < 0.0 || gap > BREAK_RUN_SHOULDER || d < 120.0 || d > 430.0 || std::abs(p.y - cy) > 270.0) continue;
+        const double v = gap + 0.1 * std::abs(p.y - cy);
+        if (v < bestV) { bestV = v; best = &p; }
+    }
+    if (!best) return;
+
+    // Through the widest hole near him, bending towards goal.
+    double bestY = best->y, bestHole = -1.0;
+    for (double off : {-70.0, -35.0, 0.0, 35.0, 70.0}) {
+        const double y = clamp(best->y + (cy - best->y) * 0.2 + off, 60.0, PITCH_H - 60.0);
+        double hole = 1e9;
+        for (const auto& o : state.players)
+            if (o.team != team && !o.sentOff && o.role != Role::GK && (o.x - best->x) * fd > -30.0) hole = std::min(hole, std::abs(o.y - y));
+        if (hole > bestHole) { bestHole = hole; bestY = y; }
+    }
+    run.runnerId = best->id;
+    run.endMs = state.clockMs + BREAK_RUN_MS;
+    run.y = bestY;
+    run.count++;
+    run.misjudge = (rng.random() * 2.0 - 1.0) * BREAK_PASS_MISJUDGE * (1.35 - 0.7 * attrFactor(carrier.attrs.passing));
+}
+
 // Designate the in-possession team's off-ball runners. Without this the
 // attacking half of assignmentByPlayer was always empty, so every assignment-
 // gated attacking branch (through-ball releasedRunner, Overlap/InsideRun pass
 // bonuses, the RunAhead/InsideRun/Overlap run-target overrides) was dormant —
 // runners drifted to safe width and the box stayed empty (~0.1 attackers in
-// the box on final-third carries). Pure geometry + clock, NO rng.
+// the box on final-third carries). Pure geometry + clock; the only rng draw is
+// updateBreakRun's, one per run in behind.
 void GameEngine::assignAttackingRoles(Team team, Player& carrier) {
     double fd = fdFor(team);
     double oppGoalX = goalXFor(team);                       // the goal we attack
     double carrierGoalDist = std::abs(carrier.x - oppGoalX);
+    double cy = PITCH_H / 2.0;
+    double line = offsideLineFor(team);                     // offside shoulder x
+    // The run in behind has its own idea of when (a ball from midfield will do), so it comes before the gate.
+    updateBreakRun(team, carrier, line);
+    if (const BreakRun& run = breakRun[teamIndex(team)]; run.runnerId >= 0)
+        setAssignment(*playerById(run.runnerId), DefensiveTask::RunAhead, clamp(line + fd * BREAK_RUN_REACH, 50.0, PITCH_W - 50.0), run.y, -1);
     // Only commit runners when genuinely attacking (carrier past own 45%) or in
     // the quick-transition window — never over-commit from our own half.
     if (!(carrierGoalDist < PITCH_W * 0.55 || state.clockMs < transitionUntilMs)) return;
 
-    double cy = PITCH_H / 2.0;
-    double line = offsideLineFor(team);                     // offside shoulder x
     double ballAdvance = clamp((PITCH_W - carrierGoalDist) / PITCH_W, 0.0, 1.0);
     bool carrierWide = std::abs(carrier.y - cy) > 140.0;
     double ballSide = carrier.y >= cy ? 1.0 : -1.0;         // vertical half the ball is in
@@ -372,7 +448,7 @@ void GameEngine::assignAttackingRoles(Team team, Player& carrier) {
     //    to run in behind (feeds the through-ball releasedRunner path).
     Player* runAhead = nullptr; double bestAdv = -1e9;
     for (auto& p : state.players) {
-        if (p.team != team || p.id == carrier.id || p.role != Role::CF) continue;
+        if (p.team != team || p.id == carrier.id || p.role != Role::CF || isBreaking(p.id)) continue;
         double adv = p.x * fd;
         if (adv > bestAdv) { bestAdv = adv; runAhead = &p; }
     }
@@ -391,7 +467,7 @@ void GameEngine::assignAttackingRoles(Team team, Player& carrier) {
     // 2) InsideRun — the weak-side WM attacks the far post.
     Player* insideRun = nullptr; double farY = -1.0;
     for (auto& p : state.players) {
-        if (p.team != team || p.id == carrier.id || p.role != Role::WM) continue;
+        if (p.team != team || p.id == carrier.id || p.role != Role::WM || isBreaking(p.id)) continue;
         if (runAhead && p.id == runAhead->id) continue;
         double dy = std::abs(p.homeY - carrier.y);
         if (dy > farY) { farY = dy; insideRun = &p; }

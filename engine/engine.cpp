@@ -1404,6 +1404,7 @@ std::string GameEngine::getJSON() const {
                                         {"outYellowCards", s.outYellowCards}});
     }
     j["possessionPct"] = summary["possessionPct"];
+    if (!directives.empty()) j["tactics"] = nlohmann::json::parse(tacticsJSON());   // for the viewer's labels
 
     if (setPiece.armed) {
         j["setPieceState"] = {

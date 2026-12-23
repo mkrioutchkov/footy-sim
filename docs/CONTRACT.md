@@ -35,7 +35,7 @@ build/live.exe SEED MINUTES --snapshot-in m.json                        # reload
 - Without `--summary`, the engine streams per-tick frames (`EngineState`, below)
   to stdout — this is what the live-watch path consumes and paces to the client.
 - `--replay-out FILE` writes the match viewer's document (keyframes every 80ms, the full event
-  log, roster, substitutions) while the match runs, with any other flags. Valid JSON only after a
+  log, roster, substitutions, instructions in force) while the match runs, with any other flags. Valid JSON only after a
   clean exit. The simulation never reads it.
 - `--frame-sample N` (N ≥ 2, not with `--summary`) thins that stream at the source,
   for a **recording**: the first frame, every Nth after it, and every frame carrying a
@@ -104,6 +104,7 @@ Written by `web/backend/match.ts → buildSpec()`; consumed by the engine's
   ]
 }
 ```
+- `home` / `away`: a side left out is the built-in exhibition one, so a spec can be nothing but a plan.
 - `players`: exactly 11 per team, ordered by squad slot. `attrs` is
   `PlayerAttributes` (`speed, passing, creativity, shooting, tackling,
   positioning, stamina`, each 0–100) — see `web/frontend/types.ts`.
@@ -179,6 +180,13 @@ removing one breaks reports / ratings / news:
   stats are the **`--summary` stats object merged into every frame** by the engine
   (`engine.cpp` `j.update(summary)`), so they ride on the live frame as well as the
   summary.
+- **`tactics`** (only when a plan is loaded): the instructions in force at this tick, as
+  `[who, kind, target, strength]`. `who` is a player id, or -1 / -2 for the whole home / away side;
+  `kind` is the word written in the spec; `target` is -1 when there is none. The minute window and
+  the score condition are applied, the possession `phase` is not (it would flicker with every
+  turnover). Display only: nothing in the engine reads it back. **It shows a side's plan, so the
+  live socket strips the other side's before a frame leaves the server** (`forSeat` in
+  `web/backend/coordinator.ts`).
 - **`substitutionLog`** (on every frame; cumulative — the final frame carries the
   whole match): one record per substitution, `{clockMs, slotId, team, outName,
   inName, outGoals, outAssists, outShots, outTackles, outPasses,

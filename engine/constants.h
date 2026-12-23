@@ -468,8 +468,8 @@ inline constexpr double GK_CLAIM_PACE_PUNCH  = 320.0;  // above this, force a pu
 // ── Tackle ── (the old tackle-outcome model — TACKLE_BASE/SKILL_WEIGHT/
 // CARRIER_CONTROL/CONTROL_BASE/CONTROL_MAX — was removed as dead after the rework;
 // only the live foul-probability constants remain.)
-inline constexpr double TACKLE_FOUL_FROM_BEHIND = 0.32;   // Round-53: 0.19 -> 0.32, tackles fell from ~426 to ~286 once pressed men could pass. Round-51: 0.11 -> 0.19. Set when committed tackles ran ~700-830/90; Rounds 24-39 cut them to ~415 and fouls fell with them to ~11.6/match (real ~21)
-inline constexpr double TACKLE_FOUL_NORMAL      = 0.145;  // Round-53: 0.085 -> 0.145, the same re-anchoring. Round-51: 0.048 -> 0.085, re-anchored to the post-Round-39 tackle volume (see FROM_BEHIND)
+inline constexpr double TACKLE_FOUL_FROM_BEHIND = 0.265;  // Round-57: 0.32 -> 0.265, men hold the ball longer and tackles rose a third. Round-53: 0.19 -> 0.32, tackles fell from ~426 to ~286 once pressed men could pass. Round-51: 0.11 -> 0.19. Set when committed tackles ran ~700-830/90; Rounds 24-39 cut them to ~415 and fouls fell with them to ~11.6/match (real ~21)
+inline constexpr double TACKLE_FOUL_NORMAL      = 0.12;   // Round-57: 0.145 -> 0.12, the same re-anchoring. Round-53: 0.085 -> 0.145, the same re-anchoring. Round-51: 0.048 -> 0.085, re-anchored to the post-Round-39 tackle volume (see FROM_BEHIND)
 // Deliberate (cynical) foul: the last man, beaten on a transition break OUTSIDE
 // the box, hauls the carrier down to stop the counter — a yellow, never a
 // penalty (the band starts beyond the box, so the award path is always a free
@@ -654,7 +654,7 @@ inline constexpr double JOCKEY_ESCORT_LANE_PERP  = 17.0;   // the escort blocks 
 // under contact 0.2 passes per look survived against 1.2 for a free man.
 inline constexpr double PRESSER_ON_BOOT_RADIUS = 34.0;    // this near the passer a man blocks only the lanes the ball would have to pass him on
 inline constexpr double PRESSER_LANE_COST      = 0.14;    // completion lost on a lane he is close to but not in, fading out at the blocker radius
-inline constexpr int    MIDFIELD_BEAT_TICKS    = 90;      // an ordinary midfield pass waits this long (+-DWELL_JITTER_TICKS): a touch, a look, the ball
+inline constexpr int    MIDFIELD_BEAT_TICKS    = 175;     // an ordinary midfield pass waits this long (+-DWELL_JITTER_TICKS): a touch, a look, the ball. Round-57: was 90
 inline constexpr double MIDFIELD_BEAT_OPP_DIST = 24.0;    // unless a man is this close
 inline constexpr double MIDFIELD_BEAT_PROGRESS = 0.75;    // share of the pitch it applies up to; the final third keeps its own tempo
 
@@ -703,6 +703,41 @@ inline constexpr double SHORT_CORNER_COVER_HOLD_MS = 3000.0;   // Round-52: and 
 inline constexpr double RESTART_WALK_MAX_MS  = 9000.0;   // Round-52: the taker walks to the ball for up to this long before he is put on it
 inline constexpr double SHAPE_POSSESSION_SETTLE_MS = 300.0;   // a team must hold the ball this long before the other ten change shape
 inline constexpr double CENTRAL_RUN_BALL_ADVANCE   = 0.62;    // a central carry commits the FB overlap / CM box run only this far up (was 0.45)
+
+// ── Round-57: fewer passes (agent.cpp applyTempoBrake) ──
+// A match had ~1,660 passes, a real one ~950. Logged per 90, the ones that skipped the dwell: 340
+// because two opponents were within 6 m (most of them jockeying, nobody near the ball), 220 as a
+// "line-break outlet" after 0.75 s on the ball, 166 on a fresh regain. The first two now have to earn it.
+inline constexpr double TWO_MEN_PRESS_DIST     = 22.0;     // two men around him are a press only if one of them is this close
+inline constexpr double TWO_MEN_BACKPASS_DIST  = 26.0;     // ...and the ball back to the keeper is an escape only if one of them is this close
+inline constexpr int    LINE_BREAK_LOOK_TICKS  = 100;      // the quick forward ball waits this long too, except right after winning possession
+inline constexpr int    DEEP_BEAT_TICKS        = 80;       // own 42%: an ordinary pass waits this long
+inline constexpr int    DEEP_BEAT_FREE_TICKS   = 150;      // ...and this long when nobody is within MIDFIELD_BEAT_OPP_DIST
+
+// ── Round-57: runs in behind (engine_defense.cpp updateBreakRun, agent_pass_helpers.cpp) ──
+// Offsides ran at 1.8 a match against a real 3-4 because nobody timed a run: the forwards are clamped
+// onside and hang off the line, so 8 forward passes in 10 went to a man 6 m or more onside. Now a forward
+// on the last defender's shoulder sprints through the widest hole when his passer has his head up, and
+// the passer waits for him to reach the line and judges it with an error that a better passer makes smaller.
+inline constexpr double BREAK_RUN_MS           = 1600.0;   // how long he keeps going
+inline constexpr double BREAK_RUN_WAIT_MS      = 6000.0;   // from the end of one run to the next (plus up to 2.8 s)
+inline constexpr double BREAK_RUN_PAST_LINE    = 45.0;     // this far beyond the line with no pass, he gives it up
+inline constexpr double BREAK_RUN_REACH        = 170.0;    // he aims this far beyond the line
+inline constexpr double BREAK_RUN_MIN_ADVANCE  = 0.36;     // share of the pitch the ball must have travelled...
+inline constexpr double BREAK_RUN_MAX_ADVANCE  = 0.82;     // ...and may have, for there to be anything to run into
+inline constexpr double BREAK_RUN_MIN_SPACE    = 150.0;    // grass between the line and the goal
+inline constexpr double BREAK_RUN_LOOK_MS      = 350.0;    // the passer has had the ball this long
+inline constexpr double BREAK_RUN_PASSER_ROOM  = 24.0;     // and nobody is this close to him
+inline constexpr double BREAK_RUN_SHOULDER     = 80.0;     // a runner starts within this of the line
+inline constexpr double BREAK_RUN_KICKOFF_MS   = 5000.0;   // none straight from a kick-off
+inline constexpr double BREAK_RUN_TASK_SCORE   = 1.5;      // once he has gone, nothing else is on his mind
+inline constexpr double BREAK_PASS_EARLY       = 10.0;     // the passer holds it while the runner looks further onside than this
+inline constexpr double BREAK_PASS_LATE        = 25.0;     // and lets it go if he looks no further off than this
+inline constexpr double BREAK_PASS_MISJUDGE    = 35.0;     // widest error in that look, for a passer of 50 (x1.35 at 0, x0.65 at 100)
+inline constexpr double BREAK_PASS_HOLD        = 0.6;      // score taken off a ball played before the run is ready
+inline constexpr double BREAK_PASS_BONUS       = 0.5;      // score added to the ball that meets it
+inline constexpr double BREAK_PASS_MIN_ROOM    = 25.0;     // room from the nearest defender where the ball will arrive
+inline constexpr double BREAK_PASS_MIN_CHANCE  = 0.42;     // and the completion chance it needs
 
 // ── Round-50: the flank (agent_shoot_dribble.cpp, engine_defense_helpers.cpp) ──
 inline constexpr double TOUCHLINE_SOFT_OUTER = 110.0;   // from here to TOUCHLINE_SOFT_INNER the carry's OUTWARD component fades to nothing

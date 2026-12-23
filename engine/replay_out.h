@@ -34,6 +34,9 @@ public:
     }
     [[nodiscard]] bool isOpen() const { return out.is_open(); }
 
+    // The clubs' names, when the match spec has them; the exhibition sides have none.
+    std::string homeName, awayName;
+
     void event(const GameEngine::VisualEvent& e, int teamId) {
         char buf[160];
         int n = std::snprintf(buf, sizeof buf, "%s{\"t\":%.0f,\"type\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"pid\":%d,\"team\":%d}",
@@ -61,7 +64,8 @@ public:
         const nlohmann::json fin = {{"hs", s["homeScore"]}, {"as", s["awayScore"]},
                                     {"shots", s["homeShots"].get<int>() + s["awayShots"].get<int>()},
                                     {"possHome", s["possessionPct"]}};
-        out << "],\"events\":[" << events << "],\"roster\":" << roster.dump() << ",\"subs\":" << subs.dump()
+        out << "],\"events\":[" << events << "],\"tactics\":[" << tactics << "],\"roster\":" << roster.dump() << ",\"subs\":" << subs.dump()
+            << (homeName.empty() || awayName.empty() ? "" : ",\"names\":" + nlohmann::json{{"home", homeName}, {"away", awayName}}.dump())
             << ",\"final\":" << fin.dump() << "}";
         out.close();
     }
@@ -69,6 +73,8 @@ public:
 private:
     std::ofstream out;
     std::string events;      // written after the frames; ~3,000 a match
+    std::string tactics;     // [{"t":ms,"on":[...]}], one entry each time the instructions in force change
+    std::string tacticsNow = "[]";
     double nextMs = 0.0, lastWrittenMs = -1.0;
     bool first = true;
 
@@ -101,6 +107,10 @@ private:
         const auto& b = st.ball;
         const double dtMs = lastWrittenMs < 0.0 ? 0.0 : st.clockMs - lastWrittenMs;
         lastWrittenMs = std::round(st.clockMs);
+        if (std::string now = engine.tacticsJSON(); now != tacticsNow) {
+            tactics += (tactics.empty() ? "{\"t\":" : ",{\"t\":") + std::to_string(static_cast<long long>(lastWrittenMs)) + ",\"on\":" + now + "}";
+            tacticsNow = std::move(now);
+        }
         char buf[96];
         std::string line = first ? "" : ",";
         first = false;
