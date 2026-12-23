@@ -749,7 +749,7 @@ static double standBackFor(SetPiece sp) {
     if (sp == SetPiece::Penalty) return 18.0;
     return 14.0;
 }
-static double minDistFor(SetPiece sp) {
+double minDistFor(SetPiece sp) {
     // Law-audited: 10yd = 9.15m = 91.5px at the 10px/m scale. FK was 78
     // (1.35m short) and corners 58 (3.35m short) — both confirmed violations.
     // Throw-in stays 42 (law asks only 2m; the engine is deliberately more
@@ -2073,8 +2073,11 @@ void GameEngine::driveRestartApproach(double sdt, double sec)
             // BUT cap the total wait: resetting actionTimer here used to defeat
             // its own -2500 gate forever, so a taker shoved out of the 15px
             // arrival radius by crowding teammates froze the match. The walkMs
-            // backstop force-teleports after 3.5s no matter what.
-            if (taker && dist(taker->x, taker->y, state.ball.x, state.ball.y) < 90.0 && setPiece.walkMs < 3500.0) {
+            // backstop puts him on the ball after that no matter what.
+            // Round-52: the backstop was 3.5s and only for a man already within 9m, while the
+            // budget that leads here is 5s, so it had always expired: a throw-in or corner taker
+            // still 2-20m away jumped onto the ball (about 3 a match). He now walks the rest.
+            if (taker && setPiece.walkMs < RESTART_WALK_MAX_MS) {
                 phase.actionTimer = 200.0;
                 cacheBallState();
                 return;

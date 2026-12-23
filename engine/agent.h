@@ -199,6 +199,13 @@ private:
     int    shepherdCarrierId = -1;
     double shepherdHoldUntilMs = -1e9;
     double shepherdSprintSinceMs = -1e9;   // episode sprint-cap anchor (agent_movement)
+    // Round-52: the speed of the point he is following (momentum v4), and the restart job he holds.
+    double trackX = 0.0, trackY = 0.0, trackVx = 0.0, trackVy = 0.0, trackMs = -1e9;
+    int    restartMarkId = -1;
+    double restartMarkUntilMs = -1e9;
+    double shortCoverUntilMs = -1e9, shortCoverX = 0.0, shortCoverY = 0.0;
+    const Player* holdRestartMark(const Player* fresh);
+    void   moveUnderMomentum(double dx, double dy, double d, double maxSpeed, double accel, double secs);
     double gaLastFireMs = -1e9;            // grounded-anticipate census latch (agent_defend)
     int    skillMoveCooldown = 0;
     // Round-21 (arena 1v1): take-on state. A carrier being escorted by a single

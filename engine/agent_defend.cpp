@@ -646,6 +646,10 @@ Action PlayerAI::scoreChase(const Perception& per) {
                       ActionPurpose::RecoverLoose};
     }
 
+    // Round-52: a pass on its way to a team-mate is HIS ball. The guard above only withdraws the
+    // loose-ball reads; the plain chase below still sent every man within 18m after it, for the
+    // 0.4s it was in the air, and then back.
+    if (teammatePassInFlight && ballSpeed > 60.0) return Action{ActionType::Chase, 0.0};
     bool isDef = isDefenderRole();
     // Hold shape rather than chase a distant ball outside this role's zone. The
     // per-role trigger distance + zone geometry (CB own-half >120px, FB/WM own

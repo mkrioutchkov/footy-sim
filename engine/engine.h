@@ -22,6 +22,9 @@ struct CarrierPressure;
 struct PassSelectionAudit;
 struct ShotSelectionAudit;
 
+// How far the law keeps opponents from the ball at this restart (engine.cpp).
+double minDistFor(SetPiece sp);
+
 class GameEngine {
 public:
     // ══════════════════════════════════════════════════════════════════════════

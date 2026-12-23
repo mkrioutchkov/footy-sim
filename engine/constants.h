@@ -43,6 +43,10 @@ inline constexpr double MAX_PLAYER_SPEED = 50.0;
 // much lower: at 1.15 the two gears tie and the per-seed ordering invariant is
 // violated on 7 of 8 seeds.
 inline constexpr double MOVE_DF_MAX_OFFBALL = 1.5;
+// Round-52: the same ceiling while his side has the ball. With men who can no longer stop dead on
+// a run, 1.5 had attackers arriving in the box faster than defenders could turn: shots +5.3 a match
+// over 24x30min, against +1.0 at 1.1.
+inline constexpr double MOVE_DF_MAX_ATTACK  = 1.1;
 inline constexpr double MOVE_DF_MAX_PURSUIT = 1.25;
 static_assert(SPEED_SPRINT * MOVE_DF_MAX_PURSUIT >= SPEED_RUN * MOVE_DF_MAX_OFFBALL,
               "gear inversion: a committed pursuer must never command less pace "
@@ -61,12 +65,21 @@ inline constexpr double KICKOFF_WALK_SPEED = SPEED_RUN;
 // Precedent: round-23 grew the arena hold 3s -> 6s for exactly this reason when
 // the walk was added. Arena keeps its ARENA_RESTART_SCALE.
 inline constexpr double POST_GOAL_HOLD_MS = 17000.0;
-// Momentum v3 (agent_movement.cpp): off-ball, non-pursuit movers accelerate
-// under this cap instead of teleport-steering; reversals plant-and-brake at
-// the multiple below before relaunching. Pursuit states are exempt (the
-// anticipation pass models their early reads) — see the tombstone note.
-inline constexpr double MOMENTUM_ACCEL             = 340.0;
-inline constexpr double MOMENTUM_REVERSAL_BRAKE_MUL = 2.2;
+// ── Round-52: momentum v4 (agent_movement.cpp applyMovement, engine_carry.cpp moveBallCarrier) ──
+// Every man's velocity follows his command under an acceleration limit: committed, idle, or on the
+// ball. Off the ball a man in pursuit is a little sharper than one holding shape. The numbers are
+// above a real sprinter's (6-8 m/s2) because an agent re-plans several times a second.
+inline constexpr double MOVE_ACCEL_PURSUIT  = 160.0;   // px/s2: chase, press, tackle, recovery sprint, box burst
+inline constexpr double MOVE_ACCEL_SHAPE    = 140.0;   // px/s2: everyone else off the ball
+inline constexpr double MOVE_BRAKE_MUL      = 1.5;     // slowing down is quicker than speeding up
+inline constexpr double MOVE_ARRIVE_BRAKE   = 0.8;     // share of the accel he plans to brake with on arrival
+inline constexpr double MOVE_ARRIVED_PX     = 2.0;     // this near, and slower than MOVE_ARRIVED_SPEED, he has arrived
+inline constexpr double MOVE_ARRIVED_SPEED  = 14.0;
+inline constexpr double MOVE_TRACK_JUMP_PX  = 3.0;     // a target that moves further than this in a tick was re-chosen, not followed
+inline constexpr double MOVE_TRACK_SMOOTH   = 0.2;     // per tick, on the measured speed of the target he follows
+inline constexpr double CARRY_ACCEL         = 140.0;   // px/s2: the man on the ball, and his turn (rate <= accel / speed)
+inline constexpr double CARRY_BRAKE_MUL     = 1.8;
+inline constexpr double CARRY_TURN_BACK_MIN = 0.35;    // share of his pace kept while he turns right round
 // Tackle lunge dash pace: the committed closing step toward the ball plays out
 // at this speed instead of the old single-tick snap (~900px/s, seed 305 0:09).
 // 170 -> 120 (seed 111 0:56 + 13:10: 2.5x sprint still read as "an unrealistic
@@ -304,7 +317,10 @@ inline constexpr double PENALTY_SPOT_FROM_GOAL   = 110.0;
 inline constexpr double PENALTY_SAVE_BASE        = 0.16;  // keeper is guessing
 inline constexpr double PENALTY_SAVE_SKILL       = 0.10;
 inline constexpr double PENALTY_SCOOP_CHANCE     = 0.10;
-inline constexpr double SHOT_SCOOP_CHANCE        = 0.80;  // primary goal-rate dial
+// A shot that beat the save roll but passes within arm's reach of him. Round-52: 0.80 -> 0.20. At
+// 0.80 this WAS the keeper: the roll sat on its floor at every range (see tryGKSave) and he made
+// four saves in five here, as likely from 8m as from 25m.
+inline constexpr double SHOT_SCOOP_CHANCE        = 0.20;
 
 // ── GK save-roll bounds ──
 // The old computed save-model inputs (MIN_SPEED, MAX_GOAL_DIST, SKILL_*,
@@ -315,7 +331,25 @@ inline constexpr double GK_SAVE_MIN             = 0.09;   // 0.05->0.09: even a 
 // Save-ROLL ceiling. NOTE: measured a near-no-op on goal rate — the keeper saves
 // mostly by physically COLLECTING the ball (the tracker), not this roll, so this
 // is NOT the scoring throttle. Kept named (was a stray 0.84 literal in engine_gk).
-inline constexpr double GK_SAVE_MAX             = 0.76;   // 0.72->0.76: real keepers stop ~2/3 of on-target; engine conceded 38% per SoT (real 30-34)
+inline constexpr double GK_SAVE_MAX             = 0.90;   // Round-52: 0.76 -> 0.90, now that only a set keeper with time to react gets near it
+// ── Round-52: what he can reach ── saveChance = sqrt(cover) * (GK_SAVE_COVER_W + GK_SAVE_REACT_W * react).
+// cover: how much of his reach is left over once he is at the ball, measured where it PASSES HIM.
+// react: 0 with GK_REACT_T0 seconds of flight, 1 with GK_REACT_T1; it also rations the dive.
+inline constexpr double GK_REACT_T0             = 0.08;
+inline constexpr double GK_REACT_T1             = 0.50;
+inline constexpr double GK_SAVE_COVER_W         = 0.72;
+inline constexpr double GK_SAVE_REACT_W         = 0.75;
+// ── Round-52: where he stands ── (engine_gk.cpp updateOneGK)
+inline constexpr double GK_STAND_DEPTH_FRAC     = 0.24;   // off his line, as a share of the ball's distance: 4m out for a 16m shot (was 0.52: 8-9m)
+inline constexpr double GK_STAND_DEPTH_MIN      = 12.0;
+inline constexpr double GK_STAND_LATERAL_MAX    = 30.0;   // a wide ball draws him in towards his line, never outside his posts (half a goal is 36.6)
+inline constexpr double GK_SET_SPEED            = 62.0;   // px/s, times his speed attribute: he moves his feet when he is out of position
+inline constexpr double GK_SET_RANGE            = 300.0;  // ...with the ball this near his goal
+inline constexpr double GK_RUSH_STRIDE          = 25.0;   // coming out for a man, he aims this far ahead along the shot line
+inline constexpr double GK_RUSH_CLAIM_DIST      = 45.0;   // this near a loose ball he goes straight at it
+inline constexpr double GK_RUSH_LOOKAHEAD_S     = 0.35;
+inline constexpr double GK_RUSH_RACE_MARGIN_S   = 0.10;   // he goes for a ball unless an opponent is this much nearer to it in time
+inline constexpr double GK_RACE_OPPONENT_SPEED  = 60.0;
 // "He should have saved that" — the saveChance gate on shot.preventable, as a
 // FRACTION of the roll ceiling rather than an absolute. The test in engine_gk
 // used to read `saveChance >= 0.90`, an absolute written against an implicit
@@ -348,7 +382,6 @@ inline constexpr double GK_MAX_DIVE_BASE  = 17.0;   // full lateral dive (base).
                                                     // goals (6.30 vs 6.38/90) — marginal reach doesn't reclaim
                                                     // clean corner strikes. The volume lever must be upstream.
 inline constexpr double GK_MAX_DIVE_SKILL = 16.0;   // ...+ up to this with handling
-inline constexpr double GK_DIVE_FULL_T    = 0.42;   // seconds of flight to reach full stretch
 inline constexpr double GK_STAND_Z        = 8.0;    // free vertical reach (px) before height costs him
 inline constexpr double GK_Z_WEIGHT       = 1.35;   // going UP is slow/expensive vs going sideways
 inline constexpr double GK_CATCH_HANDLING_WEIGHT = 0.38;
@@ -653,6 +686,9 @@ inline constexpr double SHOT_LANE_OPP_FREE_DIST = 110.0;   // inside this a stri
 inline constexpr double FIRST_TIME_FINISH_MAX_RADIAL = 140.0;   // the first-time cut-back finish is a penalty-spot chance, not one from the D
 
 // ── Round-49: settled possession for the off-ball shape (engine.cpp updateShapePossession) ──
+inline constexpr double RESTART_JOB_HOLD_MS  = 1500.0;   // Round-52: a man picked up at a restart is held this long before the marking is looked at again
+inline constexpr double SHORT_CORNER_COVER_HOLD_MS = 3000.0;   // Round-52: and the short-corner cover stays on his lane
+inline constexpr double RESTART_WALK_MAX_MS  = 9000.0;   // Round-52: the taker walks to the ball for up to this long before he is put on it
 inline constexpr double SHAPE_POSSESSION_SETTLE_MS = 300.0;   // a team must hold the ball this long before the other ten change shape
 inline constexpr double CENTRAL_RUN_BALL_ADVANCE   = 0.62;    // a central carry commits the FB overlap / CM box run only this far up (was 0.45)
 
@@ -669,6 +705,7 @@ inline constexpr double CORNER_AIM_ATTACKER_W  = 1.25;     // corner landing spo
 
 // ── Viewer data (main.cpp --replay-out FILE, replay_out.h) ──
 inline constexpr double REPLAY_STEP_MS = 80.0;   // keyframe spacing: ~12.5fps, which the viewer splines between
+inline constexpr double SENT_OFF_WALK_SPEED = 28.0;   // px/s: a sent-off man is drawn walking to the touchline (the simulation removes him at once)
 
 // ── Replay frame sampling (main.cpp --frame-sample N) ──
 // Output-only: nothing here is read by the simulation, so the RNG stream and every

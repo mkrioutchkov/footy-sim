@@ -212,6 +212,13 @@ void PlayerAI::setPiecePositioning(SetPiece spType, Team spTeam) {
                 // zero) minority: cover suppresses them when a marker is at hand, and
                 // lets them happen when the defence is caught with nobody spare nearby.
                 double myD = recv ? dist(p.x, p.y, recv->x, recv->y) : 1e9;
+                // Round-52: once out there he stays. Stepping onto the lane changed the very
+                // distances that chose him, so the job passed to and fro several times a second.
+                if (engine.state.clockMs < shortCoverUntilMs) {
+                    p.targetX = shortCoverX;
+                    p.targetY = shortCoverY;
+                    return;
+                }
                 bool spareCover = (isCentralMidfielder() || isWideMidfielder()) && myD < SHORT_CORNER_COMMIT_R;
                 if (lurkers >= 2 && recv && spareCover) {
                     bool iAmCover = true;
@@ -226,6 +233,9 @@ void PlayerAI::setPiecePositioning(SetPiece spType, Team spTeam) {
                         double lx = recv->x - cx, ly = recv->y - cy, ll = std::max(1.0, std::hypot(lx, ly));
                         p.targetX = clamp(cx + lx / ll * SHORT_CORNER_COVER_R, 35.0, PITCH_W - 35.0);
                         p.targetY = clamp(cy + ly / ll * SHORT_CORNER_COVER_R, 35.0, PITCH_H - 35.0);
+                        shortCoverUntilMs = engine.state.clockMs + SHORT_CORNER_COVER_HOLD_MS;
+                        shortCoverX = p.targetX;
+                        shortCoverY = p.targetY;
                         return;   // committed to the short lane; skip the normal box shape
                     }
                 }
@@ -365,6 +375,7 @@ void PlayerAI::setPiecePositioning(SetPiece spType, Team spTeam) {
                         }
                         if (closest && myD < markD) { markD = myD; markT = &opp; }
                     }
+                    markT = holdRestartMark(markT);
                     if (markT) {
                         double gdx = ownGoalX - markT->x, gdy = PITCH_H / 2.0 - markT->y;
                         double gl = std::max(1.0, std::hypot(gdx, gdy));
@@ -428,6 +439,7 @@ void PlayerAI::setPiecePositioning(SetPiece spType, Team spTeam) {
                     if (closest && myD < markD) { markD = myD; markT = &opp; }
                 }
             }
+            markT = holdRestartMark(markT);
             if (markT) {
                 double gdx = ownGoalX - markT->x, gdy = PITCH_H / 2.0 - markT->y;
                 double gl = std::max(1.0, std::hypot(gdx, gdy));
@@ -450,3 +462,14 @@ void PlayerAI::setPiecePositioning(SetPiece spType, Team spTeam) {
 // ══════════════════════════════════════════════════════════════════════════════
 
 // ══════════════════════════════════════════════════════════════════════════════
+
+// Round-52: "the nearest unengaged defender marks him" was asked afresh every tick, and two men the
+// same distance from an attacker swapped the job, and direction, until the kick. Whoever is picked
+// up is held for RESTART_JOB_HOLD_MS; so is having nobody.
+const Player* PlayerAI::holdRestartMark(const Player* fresh) {
+    const double now = engine.state.clockMs;
+    if (now < restartMarkUntilMs) return restartMarkId >= 0 ? engine.playerById(restartMarkId) : nullptr;
+    restartMarkId = fresh ? fresh->id : -1;
+    restartMarkUntilMs = now + RESTART_JOB_HOLD_MS;
+    return fresh;
+}

@@ -16,6 +16,7 @@
 // does, and renames it into place).
 #include "engine.h"
 #include "nlohmann/json.hpp"
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -71,9 +72,34 @@ private:
     double nextMs = 0.0, lastWrittenMs = -1.0;
     bool first = true;
 
+    // Round-52: a man shown red walks off. The engine takes him out of the match in one tick by
+    // parking him 40m beyond the touchline (parkOffPitch), which the viewer drew as a 50m jump.
+    // Here, and only here, he walks from where he stood to the nearer touchline and out of view.
+    struct Shown { double x = 0.0, y = 0.0; bool onPitch = false; };
+    std::array<Shown, 22> shown{};
+
+    static constexpr double OUT_OF_VIEW_PX = 400.0;   // as far out as parkOffPitch puts him
+
+    // Where to draw this player now: changes x, y and facing only while he is walking off.
+    void walkOff(const Player& p, double dtMs, double& x, double& y, double& facing) {
+        Shown& s = shown[p.id];
+        if (!p.sentOff || !s.onPitch) {
+            s = {p.x, p.y, !p.sentOff};
+            return;   // playing, or parked before the kick-off (a small-sided match)
+        }
+        const bool up = s.y < PITCH_H / 2.0;
+        const double edge = up ? -OUT_OF_VIEW_PX : PITCH_H + OUT_OF_VIEW_PX;
+        const double step = std::min(SENT_OFF_WALK_SPEED * dtMs / 1000.0, std::abs(edge - s.y));
+        s.y += up ? -step : step;
+        x = s.x;
+        y = s.y;
+        facing = std::atan2(up ? -1.0 : 1.0, 0.0);
+    }
+
     void write(const GameEngine& engine) {
         const auto& st = engine.state;
         const auto& b = st.ball;
+        const double dtMs = lastWrittenMs < 0.0 ? 0.0 : st.clockMs - lastWrittenMs;
         lastWrittenMs = std::round(st.clockMs);
         char buf[96];
         std::string line = first ? "" : ",";
@@ -85,8 +111,10 @@ private:
         bool firstPlayer = true;
         for (const auto& p : st.players) {
             // renderFacing, not facing: the low-passed copy is the one meant to be drawn.
-            std::snprintf(buf, sizeof buf, "%s%d,%d,%.2f", firstPlayer ? "" : ",", static_cast<int>(std::lround(p.x)),
-                          static_cast<int>(std::lround(p.y)), engine.renderFacing[p.id]);
+            double x = p.x, y = p.y, facing = engine.renderFacing[p.id];
+            walkOff(p, dtMs, x, y, facing);
+            std::snprintf(buf, sizeof buf, "%s%d,%d,%.2f", firstPlayer ? "" : ",", static_cast<int>(std::lround(x)),
+                          static_cast<int>(std::lround(y)), facing);
             firstPlayer = false;
             line += buf;
         }

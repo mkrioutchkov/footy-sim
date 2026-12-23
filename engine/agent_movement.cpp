@@ -2,6 +2,77 @@
 #include "agent.h"
 #include "agent_helpers.h"
 
+// ══════════════════════════════════════════════════════════════════════════════
+// Round-52: moveUnderMomentum() — momentum v4, one rule for everyone off the ball
+// ══════════════════════════════════════════════════════════════════════════════
+// v1/v2 taxed everyone with an accel/turn model and died twice (shots +62%/+71%, tackles
+// -19%/-28%): reactive defenders paid hardest because nothing in the AI read the play early and
+// the man ON the ball did not pay at all. v3 (round 13) therefore EXEMPTED committed pursuit,
+// and "docked" the last 14px without inertia. Measured on Round-51 those exemptions were most
+// of a match: 5,800 visible direction reversals above 3 m/s per 90, each man swapping +5 for
+// -5 m/s in one tick about every seven seconds, which is what made the game look jerky.
+// What it took for v4 to bind everybody:
+//   - the carrier pays too (engine_carry.cpp). Without that the defence alone is slowed and
+//     shots rise 3-16 a match, exactly the v1/v2 failure;
+//   - the command carries the speed of the point being followed. Chasing a moving man under an
+//     accel cap otherwise means trailing him for ever;
+//   - an attacker's off-ball pace ceiling comes down (MOVE_DF_MAX_ATTACK);
+//   - the keeper had to be put right in the same round (engine_gk.cpp, updateOneGK and tryGKSave).
+//     Men arriving under control shoot better, and against the old keeper that was +2.1 goals a
+//     match on the same number of shots;
+//   - the plans themselves stopped flapping (scoreChase, executeAction's unsettled-possession
+//     hold, holdRestartMark): most reversals followed a decision that was undone 0.3s later.
+void PlayerAI::moveUnderMomentum(double dx, double dy, double d, double maxSpeed, double accel, double secs) {
+    auto& p = player;
+    if (secs <= 0.001) return;
+    const double now = engine.state.clockMs, tx = p.x + dx, ty = p.y + dy;
+    const double jx = tx - trackX, jy = ty - trackY;
+    if (now - trackMs < 40.0 && std::hypot(jx, jy) < MOVE_TRACK_JUMP_PX) {
+        trackVx += (jx / secs - trackVx) * MOVE_TRACK_SMOOTH;
+        trackVy += (jy / secs - trackVy) * MOVE_TRACK_SMOOTH;
+    } else {
+        trackVx = trackVy = 0.0;   // a new target, not a moving one
+    }
+    trackX = tx; trackY = ty; trackMs = now;
+
+    double speed = std::hypot(p.vx, p.vy);
+    // A bookkeeping velocity (separation shove, a dash that just ended) can arrive far beyond
+    // human pace; integrating it here would BE the teleport.
+    const double cap = std::max(maxSpeed, 45.0) * 1.35;
+    if (speed > cap) {
+        p.vx *= cap / speed;
+        p.vy *= cap / speed;
+        speed = cap;
+    }
+    if (d < MOVE_ARRIVED_PX && speed < MOVE_ARRIVED_SPEED) {
+        p.x += dx;
+        p.y += dy;
+        p.vx = p.vy = 0.0;
+        return;
+    }
+    // Never ask for more speed than can be braked away in the distance that is left.
+    const double toTarget = std::min(maxSpeed, std::sqrt(2.0 * accel * MOVE_ARRIVE_BRAKE * d));
+    double wx = trackVx + (d > 1e-6 ? dx / d * toTarget : 0.0);
+    double wy = trackVy + (d > 1e-6 ? dy / d * toTarget : 0.0);
+    const double want = std::hypot(wx, wy);
+    if (want > maxSpeed) {
+        wx *= maxSpeed / want;
+        wy *= maxSpeed / want;
+    }
+    double dvx = wx - p.vx, dvy = wy - p.vy;
+    const double dv = std::hypot(dvx, dvy);
+    const bool slowing = dvx * p.vx + dvy * p.vy < 0.0;
+    const double limit = accel * (slowing ? MOVE_BRAKE_MUL : 1.0) * secs;
+    if (dv > limit) {
+        dvx *= limit / dv;
+        dvy *= limit / dv;
+    }
+    p.vx += dvx;
+    p.vy += dvy;
+    p.x += p.vx * secs;
+    p.y += p.vy * secs;
+}
+
 void PlayerAI::applyMovement(double sdt) {
     auto& p = player;
     if (isGoalkeeper()) return;
@@ -52,6 +123,19 @@ void PlayerAI::applyMovement(double sdt) {
         } else {
             commitTargetX = p.targetX; commitTargetY = p.targetY;
             commitUntilMs = now;
+        }
+    }
+
+    // Round-52: at a restart an opponent inside the law's ring walks ROUND it. His plan pulled him
+    // in and enforceRestartDistance pushed him out, tick about: 700 reversals a match at free kicks.
+    if (engine.setPiece.armed && p.team != engine.setPiece.team && !p.wall && d > 1.0) {
+        const double rx = p.x - engine.setPiece.spotX, ry = p.y - engine.setPiece.spotY;
+        const double r = std::max(1.0, std::hypot(rx, ry));
+        const double inward = -(dx * rx + dy * ry) / r;
+        if (r < minDistFor(engine.setPiece.type) + 6.0 && inward > 0.0) {
+            dx += inward * rx / r;
+            dy += inward * ry / r;
+            d = std::max(1e-3, std::hypot(dx, dy));
         }
     }
 
@@ -249,7 +333,7 @@ void PlayerAI::applyMovement(double sdt) {
                     || defendSprint || pursuingLooseBall || boxBurst;
     double df = pursuitGear
         ? std::max(1.0, std::min(d / 120.0, MOVE_DF_MAX_PURSUIT))
-        : std::min(d / 120.0, MOVE_DF_MAX_OFFBALL);
+        : std::min(d / 120.0, engine.shapePossession == p.team ? MOVE_DF_MAX_ATTACK : MOVE_DF_MAX_OFFBALL);
     // A contain point riding a DRIFTING carrier is a pursuit, not an arrival:
     // the d/120 damping collapsed closure to ~0 at 24px short of the point
     // (2:21 Iniesta pinned 4.5-5.5m off Bale for 4.7s at walk pace while the
@@ -296,90 +380,12 @@ void PlayerAI::applyMovement(double sdt) {
         engine.stats.census.gearHist[gear][b < 0 ? 0 : (b > 63 ? 63 : b)]++;
     }
 
-    // ── Momentum v3 (tombstone lifted, round 13) ── v1/v2 taxed EVERYONE with
-    // a real accel/turn model and died twice (shots +62%/+71%, tackles
-    // -19%/-28%): reactive defenders paid hardest because nothing in the AI
-    // read the play early. The anticipation pass now exists (drop-point
-    // attack, step-with-the-pass, plus the existing press/chase commitments),
-    // so v3 EXEMPTS committed pursuit — a player who has read the play keeps
-    // command kinematics — while everyone else (shape holders, markers
-    // idling, attackers drifting into space) pays real launch physics: an
-    // accel-capped velocity chase (the cap IS the turn carve at speed) and a
-    // plant-and-brake through reversals. The carrier never runs through here
-    // (agent.cpp gates applyMovement to non-controllers) — moveCarrier's
-    // turn-rate caps remain his momentum.
-    double px = p.x, py = p.y;
-    bool momentumExempt = committedChase || committedPress || committedTackle
+    // The carrier never runs through here (agent.cpp gates applyMovement to non-controllers);
+    // moveBallCarrier applies the same limits to him.
+    const bool pursuing = committedChase || committedPress || committedTackle
         || defendSprint || pursuingLooseBall || boxBurst
         || lastActionType == ActionType::Chase || lastActionType == ActionType::Tackle;
-    if (momentumExempt) {
-        if (d > 1.0) {
-            double step = std::min(ms * secs, d);
-            p.x += (dx / d) * step;
-            p.y += (dy / d) * step;
-        }
-        if (secs > 0.001) {
-            p.vx = (p.x - px) / secs;
-            p.vy = (p.y - py) / secs;
-        }
-    } else if (d < 14.0) {
-        // Docking: the last stride lands EXACTLY (command step under the
-        // braking envelope). An accel-capped follower can never quite stop ON
-        // the point — the residual crossing speed had containers orbiting
-        // their contain points, flipping direction every few ticks (measured:
-        // near-target at-speed flips 3.5x the command-kinematics build).
-        double lim = std::min(ms, std::sqrt(2.0 * MOMENTUM_ACCEL * d));
-        if (d > 1e-6) {
-            double step = std::min(lim * secs, d);
-            p.x += (dx / d) * step;
-            p.y += (dy / d) * step;
-        }
-        if (secs > 0.001) {
-            p.vx = (p.x - px) / secs;
-            p.vy = (p.y - py) / secs;
-        }
-    } else {
-        // Open field: velocity chases the command under the accel cap (the
-        // cap IS the turn carve at speed); reversals plant-and-brake first.
-        // Arrival envelope: never command more speed than can be braked away
-        // within the remaining distance (a naive d/secs cap is ~no-op at 60Hz,
-        // and the df=0.8 contain floor keeps commands hot arbitrarily close).
-        double desSpd = std::min(ms, std::sqrt(2.0 * MOMENTUM_ACCEL * d));
-        double desVx = (dx / d) * desSpd;
-        double desVy = (dy / d) * desSpd;
-        double curSpd = std::hypot(p.vx, p.vy);
-        // A bookkeeping velocity (separation shove, exempt-mode displacement
-        // math after a snap) can arrive far beyond human pace — integrating
-        // it here would BE the teleport. Clamp to plausible flesh first.
-        double vCap = ms * 1.35 + 40.0;
-        if (curSpd > vCap && curSpd > 1.0) {
-            p.vx *= vCap / curSpd;
-            p.vy *= vCap / curSpd;
-            curSpd = vCap;
-        }
-        double headDot = (curSpd > 40.0 && desSpd > 1.0)
-            ? (p.vx * desVx + p.vy * desVy) / (curSpd * desSpd)
-            : 1.0;
-        if (headDot < -0.35) {
-            // Hard reversal: nobody carves through 110+ degrees at speed —
-            // plant, kill the momentum, THEN relaunch the other way.
-            double brake = std::min(curSpd, MOMENTUM_ACCEL * MOMENTUM_REVERSAL_BRAKE_MUL * secs);
-            p.vx -= (p.vx / curSpd) * brake;
-            p.vy -= (p.vy / curSpd) * brake;
-        } else {
-            double dvx = desVx - p.vx, dvy = desVy - p.vy;
-            double dvl = std::hypot(dvx, dvy);
-            double cap = MOMENTUM_ACCEL * secs;
-            if (dvl > cap) {
-                dvx *= cap / dvl;
-                dvy *= cap / dvl;
-            }
-            p.vx += dvx;
-            p.vy += dvy;
-        }
-        p.x += p.vx * secs;
-        p.y += p.vy * secs;
-    }
+    moveUnderMomentum(dx, dy, d, ms, pursuing ? MOVE_ACCEL_PURSUIT : MOVE_ACCEL_SHAPE, secs);
 
     double bAngle = std::atan2(engine.state.ball.y - p.y, engine.state.ball.x - p.x);
     double bDiff  = std::abs(bAngle - facing);

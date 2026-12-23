@@ -332,8 +332,19 @@ void GameEngine::updateOneGK(Player& gk, double secs) {
     // lateral term is weighted 0.8 so a slightly-off-centre through ball still rushes.
     double rushDist = std::hypot(gk.x - state.ball.x, (gk.y - state.ball.y) * 0.8);
     bool rushable = state.ball.z <= AERIAL_HEIGHT + 6.0;
+    // Round-52: a race he has to win. He used to leave for any loose ball within range and was
+    // beaten to it, and past it, by the man nearer to it.
+    auto keeperWinsRace = [&]() {
+        const double lx = state.ball.x + state.ball.vx * GK_RUSH_LOOKAHEAD_S;
+        const double ly = state.ball.y + state.ball.vy * GK_RUSH_LOOKAHEAD_S;
+        double theirs = 1e9;
+        for (auto& o : state.players)
+            if (isActiveOpponent(o, gk.team)) theirs = std::min(theirs, dist(o.x, o.y, lx, ly) / GK_RACE_OPPONENT_SPEED);
+        return dist(gk.x, gk.y, lx, ly) / GK_SET_SPEED <= theirs + GK_RUSH_RACE_MARGIN_S;
+    };
     bool rushing = !deferToTeammate && !backpassToMe
-        && (smother1v1 || (ballLoose && rushable && agentFor(gk)->shouldRushOut(rushDist, ballSpeed, throughBall)));
+        && (smother1v1 || (ballLoose && rushable && agentFor(gk)->shouldRushOut(rushDist, ballSpeed, throughBall)
+            && keeperWinsRace()));
     if (rushing) {
         // clampRange (not clamp) so the off-line bounds stay valid for the Away
         // keeper too — goalX+fd*45 > goalX+fd*175 when fd=-1, which the bare
@@ -392,6 +403,27 @@ void GameEngine::updateOneGK(Player& gk, double secs) {
         }
     }
 
+    // ── Round-52: on the shot line, inside the posts, at a real depth ──
+    // Whatever the chain above chose while the other side has the ball in our half, he takes it up ON
+    // the line from ball to goal. Measured when the shot was struck, from 11-20m: he stood 6-7m out
+    // and 2-4.5m to the side of that line, because (a) his depth was half the ball's distance, so any
+    // square pass left him the whole goal to cross, (b) his y was clamped to the posts while his depth
+    // was not, which put him beside the line for a wide ball, (c) coming out he ran at the ball's y,
+    // and (d) he shuffled at 3.5 m/s. On the line, the same shots pass about a metre from him.
+    const bool ourBall = carrier && carrier->team == gk.team;
+    const bool drivenAtGoal = ballLoose && towardGoal && ballSpeed > 200.0;
+    const bool claiming = rushing && !smother1v1 && rushDist < GK_RUSH_CLAIM_DIST;
+    if (ballInOurHalf && !ourBall && !backpassToMe && !deferToTeammate && !drivenAtGoal && !claiming) {
+        const double bx = std::abs(state.ball.x - goalX), by = state.ball.y - PITCH_H / 2.0;
+        double depth = std::abs(gk.targetX - goalX);
+        if (rushing) depth = std::min(depth, std::abs(gk.x - goalX) + GK_RUSH_STRIDE);
+        else         depth = std::min(depth, std::max(GK_STAND_DEPTH_MIN, std::hypot(bx, by) * GK_STAND_DEPTH_FRAC));
+        double along = clamp(depth / std::max(bx, 1.0), 0.0, 1.0);
+        if (!rushing && std::abs(by) * along > GK_STAND_LATERAL_MAX) along = GK_STAND_LATERAL_MAX / std::abs(by);
+        gk.targetX = goalX + fd * std::max(bx * along, 8.0);
+        gk.targetY = PITCH_H / 2.0 + by * along;
+    }
+
     double moveSpeed = attrFactor(gk.attrs.speed) * MAX_PLAYER_SPEED * 0.86;
     // C5(2): urgency tier — when he's caught well off his target AND a threat is
     // close to goal, ease his positional pace up to ~1.3x so anticipation actually
@@ -403,6 +435,11 @@ void GameEngine::updateOneGK(Player& gk, double secs) {
             double ramp = clamp((gtd - 30.0) / 50.0, 0.0, 1.0) * clamp((250.0 - ballGoalDist) / 120.0, 0.0, 1.0);
             moveSpeed *= 1.0 + 0.30 * ramp;
         }
+    }
+    if (ballGoalDist < GK_SET_RANGE) {   // Round-52: out of position with the ball near, he runs
+        const double off = std::hypot(gk.targetX - gk.x, gk.targetY - gk.y);
+        const double setSpeed = attrFactor(gk.attrs.speed) * GK_SET_SPEED;
+        moveSpeed = std::max(moveSpeed, lerp(moveSpeed, setSpeed, clamp((off - 6.0) / 25.0, 0.0, 1.0)));
     }
     if (rushing || backpassToMe) moveSpeed += agentFor(gk)->rushOutSpeed();
 
@@ -477,19 +514,24 @@ void GameEngine::tryGKSave() {
     // ball is harder than a flat one. `need` is the (lateral, height) miss the
     // keeper must cover; `reach` is what he can cover. Handling proxy = 0.6 pos +
     // 0.4 speed today; Step 3 swaps in a real attrs.handling.
+    //
+    // Round-52: all of it is measured where the ball passes HIM. It used to be the offset, height
+    // and flight time at the goal LINE, for a man standing up to 9m in front of it, and a power tax
+    // that every shot in the game paid in full (0.30: it saturated at 238 px/s, the slowest are
+    // 254). Together they held the roll on its 0.09 floor at every distance, so SHOT_SCOOP_CHANCE
+    // did the saving and a shot from 18m went in more often than one from 9m.
     double hand = 0.6 * positioning + 0.4 * speedSkill;
-    double tAvail = timeToLineMs / 1000.0;                                   // seconds of flight
-    double diveCover = (GK_MAX_DIVE_BASE + hand * GK_MAX_DIVE_SKILL) * clamp(tAvail / GK_DIVE_FULL_T, 0.0, 1.0);
-    double reach = GK_STAND_REACH + diveCover;
-    double zCost = std::max(0.0, b.z - GK_STAND_Z) * GK_Z_WEIGHT;            // top-corner tax
+    double flight = std::max(0.0, dToGoal - std::abs(gk->x - goalX)) / std::max(std::abs(b.vx), 1.0);   // seconds until it reaches his depth
+    double react = clamp((flight - GK_REACT_T0) / (GK_REACT_T1 - GK_REACT_T0), 0.0, 1.0);
+    double reach = GK_STAND_REACH + (GK_MAX_DIVE_BASE + hand * GK_MAX_DIVE_SKILL) * react;
+    double height = std::max(0.0, b.z + b.vz * flight - 0.5 * GRAVITY * flight * flight);
+    double zCost = std::max(0.0, height - GK_STAND_Z) * GK_Z_WEIGHT;         // top-corner tax
     // A curling ball keeps bending after the keeper has read its line: the
     // lateral he never accounts for (~v·ω·t²/2) adds to what he must cover.
-    double curlBend = std::min(std::abs(b.curl) * tAvail * tAvail * speed * 0.5, 30.0);
-    double need = std::hypot(trajectoryOffset + curlBend, zCost);
+    double curlBend = std::min(std::abs(b.curl) * flight * flight * speed * 0.5, 30.0);
+    double need = std::hypot(std::abs(b.y + b.vy * flight - gk->y) + curlBend, zCost);
     double reachCover = clamp((reach - need) / reach, 0.0, 1.0);
-    double reactTime = clamp(timeToLineMs / 1025.0, 0.18, 1.0);
-    double power = clamp((speed - 180.0) / 195.0, 0.0, 0.30);
-    double saveChance = clamp(reachCover * (0.43 + 0.42 * reactTime) + positioning * 0.125 - power,   // base coefficient: NOTE this is a WEAK dial even after the dive-reach re-base (reachCover ~0.1-0.3 multiplies it down; 0.43->0.47 A/B'd = no measurable effect). The keeper's strength lever is GK_MAX_DIVE_BASE/SKILL.
+    double saveChance = clamp(std::sqrt(reachCover) * (GK_SAVE_COVER_W + GK_SAVE_REACT_W * react) + positioning * 0.125,
                               GK_SAVE_MIN, GK_SAVE_MAX);
     // Penalties: from 12 yards the keeper is guessing — real save rate is
     // ~17-25%. The reach model overrates him (short flight, centered start).

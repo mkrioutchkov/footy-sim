@@ -326,6 +326,21 @@ void GameEngine::moveBallCarrier(double sdt) {
         updateControlledBall(0);
         return;
     }
+    // Round-52: the man on the ball has momentum too (see moveUnderMomentum). Told to stop, he
+    // brakes; he used to stand still in the next tick from any speed.
+    const double brakePerTick = CARRY_ACCEL * CARRY_BRAKE_MUL * sdt / 1000.0;
+    const double carriedSpeed = std::hypot(c->vx, c->vy);
+    if (c->dribbleType == 0 && carriedSpeed > brakePerTick) {
+        const double keep = (carriedSpeed - brakePerTick) / carriedSpeed;
+        c->vx *= keep;
+        c->vy *= keep;
+        c->x = clamp(c->x + c->vx * sdt / 1000.0, 5.0, PITCH_W - 5.0);
+        c->y = clamp(c->y + c->vy * sdt / 1000.0, 5.0, PITCH_H - 5.0);
+        c->targetX = c->x;
+        c->targetY = c->y;
+        updateControlledBall(0);
+        return;
+    }
     if (c->dribbleType == 0) {
         c->targetX = c->x;
         c->targetY = c->y;
@@ -362,12 +377,17 @@ void GameEngine::moveBallCarrier(double sdt) {
         // jitter and read as spinning. Smooth arcs instead.
         double turnRate = c->dribbleType == 1 ? 9.0 : c->dribbleType == 3 ? 5.5
                                                                           : 7.5;
+        turnRate = std::min(turnRate, CARRY_ACCEL / std::max(previousSpeed, 1.0));   // Round-52: the faster he goes the wider he turns
         double maxTurn = turnRate * secs;
         if (std::abs(requestedTurn) > maxTurn) {
             moveAngle = previousAngle + clamp(requestedTurn, -maxTurn, maxTurn);
             turnWasLimited = true;
         }
     }
+    // Round-52: he builds up to his pace, eases off to turn back, and sheds speed instead of losing it.
+    const double ahead = previousSpeed > 5 && d > 1 ? std::cos(std::atan2(dy, dx) - previousAngle) : 1.0;
+    speed *= clamp(CARRY_TURN_BACK_MIN + (1.0 - CARRY_TURN_BACK_MIN) * (ahead + 1.0) / 1.2, CARRY_TURN_BACK_MIN, 1.0);
+    speed = clamp(speed, previousSpeed - brakePerTick, std::max(previousSpeed, 8.0) + CARRY_ACCEL * secs);
     if (d > 1) {
         double step = std::min(speed * secs, d);
         if (step >= d) {

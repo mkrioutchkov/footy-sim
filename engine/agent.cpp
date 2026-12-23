@@ -1012,18 +1012,15 @@ void PlayerAI::executeAction(Action& a, double sdt, SmallVector<Action, 48>& act
         double ty = (a.posY != 0) ? a.posY : b.y;
         p.targetX = tx;
         p.targetY = ty;
-        double ms = attrFactor(p.attrs.speed) * SPEED_SPRINT;
-        double cdx = tx - p.x, cdy = ty - p.y;
-        double cd = std::sqrt(cdx * cdx + cdy * cdy);
-        if (cd > 1.0) {
-            bool urgentChase = a.purpose == ActionPurpose::RecoverOwnTouch
-                             || a.purpose == ActionPurpose::RecoverLoose
-                             || a.purpose == ActionPurpose::MeetIncoming
-                             || a.purpose == ActionPurpose::Receive;
-            double steer = urgentChase ? 0.34 : 0.15;
-            p.vx = lerp(p.vx, (cdx / cd) * ms, steer);
-            p.vy = lerp(p.vy, (cdy / cd) * ms, steer);
-        }
+        // Round-52: this branch also steered p.vx/p.vy straight at the ball, 15-34% of the way per
+        // tick, past any acceleration limit. moveUnderMomentum turns him now.
+    }
+    else if (a.type == ActionType::Position && a.purpose != ActionPurpose::Task && b.controllerId >= 0
+             && engine.playerById(b.controllerId)->team != engine.shapePossession) {
+        // Round-52: the ball has just changed hands and it is not settled whose it is
+        // (updateShapePossession). A man whose task had ended took a fresh "cover" target for
+        // those 0.3s, ran back, then turned for an "offer" 30m the other way. He keeps the run
+        // he is on until it is clear.
     }
     else if (a.type == ActionType::Position) {
         p.targetX = (a.posX != 0) ? a.posX : p.homeX;
