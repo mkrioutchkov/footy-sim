@@ -7,6 +7,7 @@ import { createGzip } from 'node:zlib';
 import path from 'node:path';
 import { ENGINE, DATA_DIR } from './runtime.ts';
 import { type RecKind, recRel, recordingFor, upsertRecordingRow } from './recordings.ts';
+import { discardViewerRaw, publishViewerData, viewerRaw } from './viewer-data.ts';
 
 // Best-effort replay recordings run ONE AT A TIME (so they can't pile up + swamp a slow host), but via a
 // SEQUENTIAL QUEUE rather than a drop-if-busy gate — the old `at most one in flight, others skip` lost a
@@ -175,7 +176,7 @@ export const REPLAY_SAMPLE = 8;   // exported: the live coordinator's capture th
 // yields the same recording the slow way; the warning below is how the owner finds out it did.
 export function recordMatch(kind: RecKind, refId: number, specPath: string): Promise<{ homeScore: number; awayScore: number; frames: number; sourceThinned: boolean }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(ENGINE, ['--match', specPath, '--no-debug', '--frame-sample', String(REPLAY_SAMPLE)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(ENGINE, ['--match', specPath, '--no-debug', '--frame-sample', String(REPLAY_SAMPLE), '--replay-out', viewerRaw(kind, refId)], { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d: Buffer) => { err += d.toString(); });
     const disarm = watchEngineOutput(child.stdout, why => { try { child.kill(); } catch { /* gone */ } child.stdout.destroy(new Error(`engine timeout (${why}): ${err}`)); });
@@ -184,9 +185,11 @@ export function recordMatch(kind: RecKind, refId: number, specPath: string): Pro
       r => {
         disarm();
         if (!r.sourceThinned) console.warn(`[match] ${ENGINE} ignored --frame-sample (a build older than the flag?) — ${kind} ${refId} was recorded the slow way. Rebuild it: npm run native:build`);
-        resolve(r);
+        // The engine writes the viewer's document as it exits, after the last frame, so wait for the exit.
+        const done = (): void => { void publishViewerData(kind, refId).then(() => resolve(r)); };
+        if (child.exitCode !== null) done(); else child.once('close', done);
       },
-      e => { disarm(); try { child.kill(); } catch { /* gone */ } reject(e); },
+      e => { discardViewerRaw(kind, refId); disarm(); try { child.kill(); } catch { /* gone */ } reject(e); },
     );
   });
 }

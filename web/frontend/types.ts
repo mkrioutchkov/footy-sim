@@ -123,7 +123,7 @@ export interface EngineState {
   seed?: number;
   setPieceState?: SetPieceState;
   // Team display names — injected into each streamed frame by the web backend (the raw engine
-  // emits ids); the renderer's HUD reads them. Optional so a raw engine frame still type-checks.
+  // emits ids); the viewer reads them. Optional so a raw engine frame still type-checks.
   homeName?: string;
   awayName?: string;
 }
@@ -144,12 +144,10 @@ export interface SetPieceState {
 
 export interface MatchEvent {
   // NB: the string set is the wire contract with the engine — the C++ trace/WS emitter writes these
-  // exact `type` names and the renderer keys its animations off them. `stepover` / `roulette` / `gk_punch`
+  // exact `type` names and the viewer keys its icons and animations off them. `stepover` / `roulette` / `gk_punch`
   // are wired ahead of the engine commit that emits them; an unknown type degrades to the generic ring.
   // `punch` is NEVER emitted by the engine (2026-08 audit: the keeper punch ships as `gk_punch`,
-  // engine_gk.cpp) — it stays in the union only because renderer.ts still branches on it
-  // (accStatEvent's `type === 'punch'` / `case 'punch':` arms type-check against this union);
-  // drop both together if the renderer arms are ever cleaned up.
+  // engine_gk.cpp) — it stays in the union for recordings that carry it.
   // `added_time` OVERLOADS the id fields (engine.cpp added-time announce): playerId = the
   // announced added MINUTES (1-5), targetId = the HALF (1|2) — neither is a player id. Any
   // consumer resolving playerId to a player must skip this type.

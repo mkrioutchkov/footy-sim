@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 // Engine binary resolution lives in ONE shared helper (engine-path.ts) so every spawner —
-// this runner, the live coordinator, the dev cpp-server, the batch tools — agrees on the name.
+// this runner, the live coordinator, the batch tools — agrees on the name.
 import { resolveEngine } from '../engine-path.ts';
 export const ENGINE = resolveEngine(path.resolve(process.cwd(), 'build'));
 // Recordings live next to the DB (so a temp-DB test writes them to its temp dir, never the

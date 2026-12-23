@@ -24,8 +24,8 @@ export function paceStep(pending: string[], prevClock: number | null, speed: num
     let lastLine: string | null = null;
     while (pending.length && advanced < budget) {
       const line = pending.shift()!; drained++;
-      // SKIPPED frames only need their clock — extract it with the same cheap regex ReplayStream's
-      // pre-index uses. Full-parsing every drained 22-player frame cost ~240 parses/sec at 8×
+      // SKIPPED frames only need their clock — read it with a cheap regex.
+      // Full-parsing every drained 22-player frame cost ~240 parses/sec at 8×
       // (~1,800/sec at the 60× cap) on the box the engine shares. Only the frame actually SENT is parsed.
       const m = line.match(/"clockMs":(-?\d+(?:\.\d+)?)/);
       if (m) { const c = +m[1]; advanced += pc === null ? DEFAULT_FRAME_MS : Math.max(0, c - pc); pc = c; }
@@ -47,7 +47,7 @@ export function paceStep(pending: string[], prevClock: number | null, speed: num
 }
 
 // Shared pacer: holds the frame queue + speed/pause/clock and the tick loop. Subclasses supply
-// the frame SOURCE — the live engine (MatchStream) or a stored recording (ReplayStream) — via
+// the frame SOURCE — a live engine, or a re-sim from a shout log (streams.ts) — via
 // refill() (called when the queue drains) plus their own command handling.
 export abstract class FramePacer {
   protected pending: string[] = [];
@@ -57,8 +57,6 @@ export abstract class FramePacer {
   protected paused = false;
   protected latest: any = null;
   protected alive = true;
-  protected replay = false;   // tags the wire frame so the client hides live-only controls
-  protected durationMs = 0;   // the recording's real match length (ReplayStream sets it) — sizes the client scrub slider; 0 = unknown/live
   // explicit fields (not constructor parameter properties) — the tools tsconfig type-checks this
   // file under erasableSyntaxOnly, which disallows that syntax.
   protected ws: WebSocket;
@@ -75,7 +73,7 @@ export abstract class FramePacer {
   protected send(state: any): void {
     if (this.ws.readyState !== 1) return;
     this.latest = state;
-    this.ws.send(JSON.stringify({ ...state, seed: this.seed, speed: this.speed, homeName: this.homeName, awayName: this.awayName, weather: this.weather, replay: this.replay, durationMs: this.durationMs || undefined, matchState: this.paused ? 'paused' : state.matchState }));
+    this.ws.send(JSON.stringify({ ...state, seed: this.seed, speed: this.speed, homeName: this.homeName, awayName: this.awayName, weather: this.weather, matchState: this.paused ? 'paused' : state.matchState }));
   }
 
   protected tick(): void {
@@ -84,7 +82,7 @@ export abstract class FramePacer {
     // LOW-WATER refill: resuming the source only when the queue EMPTIED made fast-forward starve on a
     // live re-sim — each drain-to-empty waited a full resume→chunk round-trip, capping 8× at ~3.6×.
     // Refill while we still have frames to pace so the pipe fills in parallel (growth stays bounded:
-    // the stdout handler re-pauses after every chunk; a recording's refill is a no-op).
+    // the stdout handler re-pauses after every chunk).
     if (this.pending.length < 32) this.refill();
     const r = paceStep(this.pending, this.prevClock, this.speed);
     this.prevClock = r.prevClock;
@@ -93,7 +91,7 @@ export abstract class FramePacer {
     this.timer = setTimeout(() => { this.timer = null; this.tick(); }, r.delayMs);
   }
 
-  // Queue drained: the live source resumes the engine's stdout; a finished recording does nothing.
+  // Queue drained: resume the engine's stdout.
   protected abstract refill(): void;
 
   protected setSpeed(v: number): void {

@@ -17,7 +17,7 @@ import { registerLeagueRoutes } from './routes/league.ts';
 import { registerReportRoutes } from './routes/reports.ts';
 import { registerClubRoutes } from './routes/club.ts';
 import { registerWorldRoutes, runDueTicks } from './routes/world.ts';
-import { registerMatchWatch } from './routes/watch.ts';
+import { registerMatchWatch, registerReplayRoute } from './routes/watch.ts';
 
 // PORT: prefer FOOTY_PORT, then the platform-injected PORT (Render/Heroku/Cloud Run set this),
 // else 4000 for local dev.
@@ -50,6 +50,7 @@ registerPlayerRoutes(app);     // player story rewrite + contract renewals
 registerManagerRoutes(app);    // press, shortlist/search/leaders, 1-to-1s, concerns, board, career
 registerTrainingRoutes(app);   // training focus / intensity / presets / retrain / report
 registerLeagueRoutes(app);     // cup bracket, league dashboard, play a fixture
+registerReplayRoute(app);      // a recorded match, for the viewer
 registerReportRoutes(app);     // match report, tactics review, scout, news, inbox
 registerClubRoutes(app);       // staff, finances, harmony, rotation, history
 registerWorldRoutes(app);      // advance / tick turn engine, internationals, worlds lobby, play-next

@@ -1,7 +1,7 @@
 // The ONE place that knows what the native engine binary is called. build-native.ps1 emits
 // build/live.exe (Windows), scripts/build-native.sh emits build/live (Linux/macOS); a checkout can
 // have both. Prefer the platform-native name, fall back to the other — and keep every spawner
-// (backend match runner, live coordinator, dev cpp-server, batch/scenario tools) on this helper so
+// (backend match runner, live coordinator, batch/scenario tools) on this helper so
 // the resolution can never diverge between entry points.
 import { existsSync } from 'node:fs';
 import path from 'node:path';

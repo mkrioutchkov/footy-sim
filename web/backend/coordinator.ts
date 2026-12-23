@@ -3,7 +3,7 @@
 // One RESIDENT engine per fixture, driven in real wall-clock by stdin-injected commands
 // (the §1.2 protocol), fanned out to every subscriber (two managers + spectators). This
 // replaces the per-connection MatchStream + kill-respawn shout path FOR LIVE matches.
-// Non-live spectating/replay (MatchStream re-sim, ReplayStream) is untouched and stays
+// Non-live spectating (the MatchStream re-sim) and recorded playback are untouched and stay
 // byte-identical — the live path is opt-in (index.ts `?live=1`).
 //
 // BUILD-AHEAD NOTE: Boris's engine Phase 1 (FOOTY_LIVE resident self-pacing + the stdin
@@ -26,7 +26,7 @@ import { compilePlanEdit, EMPTY_PLAN, type Plan, type SquadPlayer, type Motivati
 import { FORMATIONS, normalizeFormation, engineRole, PITCH_W } from './formations.ts';
 import { ROLE_SLOTS } from './game.ts';
 import {
-  type RecKind, type Command, type SummaryPlayer, captureLineStream, writeEventsLog, hasHumanStake, getFixture, weatherForSeed, REPLAY_SAMPLE,
+  type RecKind, type Command, type SummaryPlayer, captureLineStream, viewerRaw, publishViewerData, discardViewerRaw, writeEventsLog, hasHumanStake, getFixture, weatherForSeed, REPLAY_SAMPLE,
   withSubstitutionStints,
 } from './match.ts';
 import { db } from './db.ts';
@@ -50,11 +50,12 @@ export interface EngineProc {
   onExit(cb: () => void): void;
   kill(): void;
 }
-export type EngineFactory = (specPath: string) => EngineProc;
+// replayOut: have the engine write the match viewer's data there too (recorded matches).
+export type EngineFactory = (specPath: string, replayOut?: string) => EngineProc;
 
 // The real transport: spawn live.exe in resident live mode (FOOTY_LIVE=1) with stdin OPEN.
-const realEngine: EngineFactory = (specPath) => {
-  const child = spawn(ENGINE, ['--match', specPath, '--no-debug'], {
+const realEngine: EngineFactory = (specPath, replayOut) => {
+  const child = spawn(ENGINE, ['--match', specPath, '--no-debug', ...(replayOut ? ['--replay-out', replayOut] : [])], {
     env: { ...process.env, FOOTY_LIVE: '1' },
     stdio: ['pipe', 'pipe', 'pipe'],       // stdin PIPED (vs 'ignore' on the non-live path)
   });
@@ -150,7 +151,7 @@ export class LiveMatch {
         }))
         .catch(() => { /* incomplete capture (crash/kill) — no recording, same as the AI path */ });
     }
-    this.proc = makeEngine(o.specPath);
+    this.proc = makeEngine(o.specPath, o.record ? viewerRaw(o.kind, o.refId) : undefined);
     this.proc.onFrame(f => this.onFrame(f));
     this.proc.onExit(() => this.onEngineExit());
   }
@@ -195,7 +196,7 @@ export class LiveMatch {
     if (sub.ws.readyState !== 1) return;
     sub.ws.send(JSON.stringify({
       ...state, seed: this.seed, speed: this.speed, homeName: this.homeName, awayName: this.awayName,
-      weather: weatherForSeed(this.seed), live: true, replay: false, matchState: this.paused ? 'paused' : state.matchState,
+      weather: weatherForSeed(this.seed), live: true, matchState: this.paused ? 'paused' : state.matchState,
     }));
   }
 
@@ -372,6 +373,8 @@ export class LiveMatch {
 
   // ── lifecycle ─────────────────────────────────────────────────────────────────
   private onEngineExit(): void {
+    // The process is gone, so its viewer file is complete or never will be: keep it or bin it.
+    if (this.record) { if (this.disposed) discardViewerRaw(this.kind, this.refId); else void publishViewerData(this.kind, this.refId); }
     if (this.finished || this.disposed) return;   // idempotent: full-time + a later dispose can't double-fire
     this.finished = true;
     if (this.capture) { try { this.capture.end(); } catch { /* already ended */ } this.capture = null; }

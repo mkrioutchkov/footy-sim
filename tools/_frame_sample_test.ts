@@ -6,11 +6,10 @@
 //      same N and required to leave the stream alone.
 // The two recordings must be the same bytes once B's "frameSample" stamp is removed. That is the
 // whole contract: the rule lives in two places (engine/main.cpp FrameSampler and capture.ts), and
-// this is what stops them drifting. The seed is chosen because its 4 minutes contain every kind
-// of frame the rule pins — a goal, half-time/full-time, and a woodwork event — and the test
-// asserts that they are there, so a balance change that moves them fails here instead of quietly
-// leaving the equality proving less than it claims (pick another seed: the scan is in the header
-// of the commit that added this file).
+// this is what stops them drifting. The match is one that
+// contains every kind of frame the rule pins — a goal, half-time/full-time, and a woodwork or penalty
+// event (tools/find-match.ts) — and the test asserts that they are there, so the equality cannot
+// quietly come to prove less than it claims.
 //
 //   npx tsx tools/_frame_sample_test.ts
 import { spawn, spawnSync } from 'node:child_process';
@@ -39,7 +38,8 @@ if (!existsSync(ENGINE)) {
   finish();
 }
 
-const SEED = 19, MINUTES = 4, N = m.REPLAY_SAMPLE;
+const { findMatch, goals } = await import('./find-match.ts');
+const SEED = findMatch(ENGINE, 4, x => goals(x) > 0 && (x.woodworkHits > 0 || x.setPieces.penaltiesAwarded > 0)), MINUTES = 4, N = m.REPLAY_SAMPLE;
 const engine = (extra: string[]) => spawn(ENGINE, [String(SEED), String(MINUTES), '--no-debug', ...extra], { stdio: ['ignore', 'pipe', 'ignore'] });
 
 const tA = Date.now();

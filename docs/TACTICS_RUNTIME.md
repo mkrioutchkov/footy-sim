@@ -24,7 +24,7 @@ against the working tree 2026-07-11.
                 │ /ws/match                                       │ "here's what
                 ▼                                                 │  I heard"
 ┌────────────────────────────── web/backend ───────────────────────────────────┐
-│ index.ts /ws/match:  recording w/ frames? ─ yes ─▶ ReplayStream                │
+│ index.ts /ws/match:  recording w/ frames? ─ yes ─▶ GET /api/replay (whole)     │
 │                                                    (frames only · NO shouts)   │
 │                         └─ no / live ─▶ MatchStream  (shouts allowed)          │
 │                                                                                │
@@ -163,7 +163,7 @@ seamlessly at the watched moment with the new tactics live.
   schema. The whole plain-English layer is **session-local** — when the watch socket
   closes (or the backend restarts), **every shout is gone**.
 - A **recorded human match stores only the resulting frames**, never the tactical
-  inputs. So it can be **replayed as frames** (`ReplayStream`, which hides the
+  inputs. So it can be **replayed as frames** (`GET /api/replay`, where there is no
   tactics box) but **never re-simmed from its shouts** — you cannot reconstruct what
   tactics produced a given match.
 - Only **human-stake** matches are recorded; AI-vs-AI uses the `--summary` path and

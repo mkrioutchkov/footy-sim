@@ -150,8 +150,9 @@
   .scrub input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid var(--amber)}
   .marks{position:absolute;top:4px;left:0;right:0;height:18px;pointer-events:none}
   .mark{position:absolute;top:0;width:2px;height:12px;background:var(--amber);border-radius:2px;transform:translateX(-1px);box-shadow:0 0 6px var(--amber)}
-  .mark::after{content:attr(data-lbl);position:absolute;top:-14px;left:50%;transform:translateX(-50%);
+  .mark::after{content:attr(data-lbl);position:absolute;top:-14px;left:var(--lx,0);
     font-size:9px;letter-spacing:.1em;color:var(--amber);white-space:nowrap;text-transform:uppercase}
+  .mark.bare::after{content:none}
 
   .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   button{font-family:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);
@@ -171,6 +172,12 @@
   .spd button.on{background:var(--amber);color:#20170a;font-weight:800}
   .clocklbl{font-variant-numeric:tabular-nums;letter-spacing:.1em;font-size:12.5px;color:var(--ink-dim);min-width:118px}
 
+  #golive{display:none;color:#ff8a7d;font-weight:800}
+  #golive.on{display:inline-flex}
+  /* inside the game, which has its own title bar */
+  .embed .brand,.embed footer{display:none}
+  .embed .wrap{padding-top:10px;padding-bottom:14px}
+
   /* ---- lower panels ---- */
   .lower{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   @media(max-width:720px){.lower{grid-template-columns:1fr}}
@@ -184,6 +191,8 @@
   .ev .ic{width:20px;text-align:center}
   .ev .tx{color:var(--ink-dim)}
   .ev .tx b{color:var(--ink);font-weight:600}
+  .side{min-width:0}
+  .side .abbr{overflow-wrap:anywhere}
   .ev.goal{background:#ffcf5c14}
   .ev.goal .tx b,.ev.goal .ic{color:var(--amber)}
 
@@ -247,6 +256,7 @@
         <button data-j="0.25">+.25</button><button data-j="0.5">+.5</button><button data-j="1">+1</button><button data-j="2">+2</button><button data-j="3">+3</button><button data-j="5">+5</button><button data-j="10">+10</button>
       </span>
       <span class="clocklbl" id="clocklbl">0'00 / 0'00</span>
+      <button id="golive" aria-label="Jump to the live edge">● Live</button>
       <div class="spd" id="spd" role="group" aria-label="Playback speed">
         <button data-s="0.25">0.25×</button>
         <button data-s="0.5">0.5×</button>
@@ -282,43 +292,68 @@
 </div>
 
 <script>
-const DATA = __DATA__;
+// Two ways in. tools/replay/build_viewer.py inlines a match here and the page plays by itself; served
+// inside the game (web/frontend/screens/watch.ts) it stays null and the host calls FootyViewer.boot.
+const DATA = /*__DATA__*/null;
 </script>
 <script>
-(() => {
-  const D = DATA;
-  const FR = D.frames, EV = D.events, ROS = D.roster;
+// boot(D, opts) — D is the match document (engine/replay_out.h). opts.stream: the match is still
+// arriving, so D starts (nearly) empty and the host feeds it through the returned api.append().
+// opts hooks, stream only: onPause(bool), onSpeed(x). Everything derived from frames or events is
+// therefore built by ingestFrames / ingestEvents, once for a finished match, per batch for a stream.
+function boot(D, opts = {}) {
+  const STREAM = !!opts.stream;
+  let ended = !STREAM;                 // a stream becomes an ordinary replay at full time (api.finish)
+  let following = STREAM;              // riding the live edge, as opposed to rewound into the buffer
+  const FR = D.frames, EV = D.events;
+  let ROS = D.roster;
   // Round-31 substitution log (exporter joins the engine's summary-side sub log to the
   // trace's fixed-width "sub" events). Keyed by rounded clock, then by slot id: a trace
   // sub event only carries the SLOT, which the end-of-match roster resolves to the man
   // who came ON — the departing man exists nowhere else.
   const SUBS = D.subs || [];
   const subAt = {};
-  SUBS.forEach(s => { (subAt[Math.round(s.t)] ||= {})[s.slot] = s; });
+  const indexSub = s => { (subAt[Math.round(s.t)] ||= {})[s.slot] = s; };
+  SUBS.forEach(indexSub);
   const subFor = e => (subAt[Math.round(e.t)] || {})[e.pid] || null;
   const PW = D.pitchW, PH = D.pitchH, GW = D.goalW;
   const M = 40;                       // out-of-bounds margin (pitch units)
   const cvs = document.getElementById('pitch');
   const ctx = cvs.getContext('2d');
-  const DUR = FR.length ? FR[FR.length-1].t : 0;
+  let DUR = FR.length ? FR[FR.length-1].t : 0;
   // Touch timeline (owner: "8 touches ball but never lights up"): the ring only
   // showed controller_id, so one-touch plays/deflections never registered.
   // Collect every change of last-toucher as a touch instant; render flashes it.
   const TOUCH=[];
-  { let plt=-1;
-    for(const f of FR){ const lt=(f.b.length>4?f.b[4]:-1);
-      if(lt>=0&&lt!==plt){ TOUCH.push({t:f.t,pid:lt}); plt=lt; } } }
+  let lastTouchPid=-1;
+  function ingestFrames(list){
+    for(const f of list){ const lt=(f.b.length>4?f.b[4]:-1);
+      if(lt>=0&&lt!==lastTouchPid){ TOUCH.push({t:f.t,pid:lt}); lastTouchPid=lt; } }
+    if(FR.length) DUR=FR[FR.length-1].t;
+  }
+  ingestFrames(FR);
 
   // ----- colors / roster helpers -----
-  const short = n => n.replace(/^[HA]\d+\s+/, '');
-  const homeIds = ROS.filter(r=>r.team==='home');
-  const awayIds = ROS.filter(r=>r.team==='away');
-  const byId = {}; ROS.forEach(r=>byId[r.id]=r);
+  // Club names are typed by players of the game and end up in this page's HTML, so names are escaped
+  // where they are read. Anything that sets textContent with one uses plain() instead.
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const plain = n => n.replace(/^[HA]\d+\s+/, '');
+  const short = n => esc(plain(n));
+  let homeIds = [], awayIds = [];
+  const byId = {};
+  function setRoster(list){
+    ROS=list; homeIds=ROS.filter(r=>r.team==='home'); awayIds=ROS.filter(r=>r.team==='away');
+    ROS.forEach(r=>byId[r.id]=r);
+  }
+  setRoster(ROS);
   const shirt = id => { const r=byId[id]; if(!r) return ''; const arr = r.team==='home'?homeIds:awayIds; return arr.findIndex(x=>x.id===id)+1; };
   function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
   const COL = { home:css('--home'), homegk:css('--homegk'), away:css('--away'), awaygk:css('--awaygk'), chalk:css('--chalk') };
   const colorFor = r => r.role==='GK' ? (r.team==='home'?COL.homegk:COL.awaygk) : (r.team==='home'?COL.home:COL.away);
-  const abbr = t => t==='home'?'HOM':'AWY';
+  // Club names, when the match has clubs: three letters on the scorebug, in full over the line-ups.
+  const NAMES = D.names || null;
+  const abbr = t => NAMES ? (t==='home'?NAMES.home:NAMES.away).replace(/[^\p{L}\p{N}]/gu,'').slice(0,3).toUpperCase() : (t==='home'?'HOM':'AWY');
+  const sideName = t => NAMES ? esc(t==='home'?NAMES.home:NAMES.away) : abbr(t);
 
   // ----- pitch static layer (offscreen) -----
   const S = cvs.width/(PW+2*M);        // px per pitch-unit
@@ -380,7 +415,12 @@ const DATA = __DATA__;
   // ----- draw a live frame -----
   function render(ms){
     ctx.drawImage(off,0,0);
+    if(!FR.length) return;
     const {a,b,f,i:idx}=frameAt(ms);
+    // Recordings made before the engine wrote this file itself have a keyframe every ~264ms. The
+    // B-spline below is an 80ms low-pass; at that spacing it would average a third of a second of
+    // running and cut every corner, so those interpolate straight.
+    const coarse=(b.t-a.t)>150;
     const am=FR[Math.max(idx-1,0)], c=FR[Math.min(idx+2,FR.length-1)];
     // Stateless cubic B-spline over 4 keyframes: low-passes the sub-keyframe
     // jockey zigzag (65% of tackles flap laterally at ~the keyframe period, so
@@ -388,7 +428,7 @@ const DATA = __DATA__;
     // overshoot; falls back to lerp across teleport-scale jumps (kickoff cuts).
     function sm(k){
       const p0=am.p[k],p1=a.p[k],p2=b.p[k],p3=c.p[k];
-      if(Math.abs(p2-p1)>40||Math.abs(p1-p0)>60||Math.abs(p3-p2)>60) return lerp(p1,p2,f);
+      if(coarse||Math.abs(p2-p1)>40||Math.abs(p1-p0)>60||Math.abs(p3-p2)>60) return lerp(p1,p2,f);
       const f2=f*f,f3=f2*f;
       return ((1-3*f+3*f2-f3)*p0+(4-6*f2+3*f3)*p1+(1+3*f+3*f2-3*f3)*p2+f3*p3)/6;
     }
@@ -710,6 +750,7 @@ const DATA = __DATA__;
   function scoreAt(ms){
     const a=rawScoreAt(ms); let hs=a.hs, as=a.as;
     if(GOAL_BUMPS) for(const b of GOAL_BUMPS){
+      if(b.side<0) b.side=scoringSide(b.t);      // a streamed goal arrives before the frames that score it
       if(b.t<=ms && b.t>a.t){ if(b.side===0) hs++; else if(b.side===1) as++; }
     }
     return {hs, as};
@@ -738,7 +779,7 @@ const DATA = __DATA__;
   // ----- match feed -----
   const EVICON={goal:'⚽',shot:'◎',save:'🧤',block:'⛊',header:'▲',penalty:'◉',foul:'⚑',offside:'🚩',corner:'⚐',goal_kick:'🥅',throw_in:'↥',tackle:'⊘',tackle_won:'✓',tackle_loose:'~',intercept:'⇄',clearance:'↑',pass:'→',kickoff:'●',skill:'✦',dragback:'↺',sub:'⇄'};
   const SHOWN=new Set(['goal','shot','save','penalty','foul','offside','corner','goal_kick','block','header','clearance','skill','kickoff','sub']);
-  const feedEvents = EV.filter(e=>SHOWN.has(e.type));
+  const feedEvents = [];
   const elTicker=document.getElementById('ticker');
   let lastFeedKey='';
   function updateFeed(ms){
@@ -760,13 +801,12 @@ const DATA = __DATA__;
   }
 
   // ===== event-communication + goal-cinematic infrastructure =====
-  const goals=EV.filter(e=>e.type==='goal').sort((x,y)=>x.t-y.t);
+  const goals=[];
   // Now that the goal list exists, arm the scoreAt correction (see rawScoreAt).
-  GOAL_BUMPS = goals.map(g=>({t:g.t, side:scoringSide(g.t)}));
+  GOAL_BUMPS = [];
   // Round-27 COMMIT 10b: halftime / full-time break window from the engine's
   // half_time / full_time markers — drives the break banner and the ball park.
-  const HT_EV = EV.find(e=>e.type==='half_time');
-  const FT_EV = EV.find(e=>e.type==='full_time');
+  let HT_EV = null, FT_EV = null;
   const BREAK_MS = 5300;   // the engine's 5s halftime pause + margin
   const inHalfBreak = ms => !!HT_EV && ms>=HT_EV.t && ms<HT_EV.t+BREAK_MS;
   function breakAt(ms){
@@ -782,14 +822,14 @@ const DATA = __DATA__;
   // substituted must resolve through the sub log — the 50' scorer in slot 20 is
   // Ronaldo, not the Cannavaro who occupies the slot at full time. Before a sub's
   // instant the man on the pitch is that sub's `out`; at/after it, the arrival.
-  const name = (pid, ms) => {
+  const name = (pid, ms, as = short) => {
     if(pid<0||!byId[pid]) return '';
     let n = byId[pid].name;
     if(ms!==undefined){
       const future = SUBS.filter(s=>s.slot===pid && s.t>ms).sort((a,b)=>a.t-b.t);
       if(future.length) n = future[0].out;
     }
-    return short(n);
+    return as(n);
   };
 
   // brief spatial description of where an event happened ("who, what, WHERE")
@@ -815,10 +855,8 @@ const DATA = __DATA__;
 
   // ----- event toasts (foul / advantage / offside / injury / sub / cards) -----
   const elToasts=document.getElementById('toasts');
-  const advAt={}; EV.filter(e=>e.type==='advantage').forEach(a=>advAt[Math.round(a.t)]=a);
-  const foulT=new Set(EV.filter(e=>e.type==='foul').map(f=>Math.round(f.t)));
-  const TOASTS=[];
-  for(const e of EV){
+  const advAt={}, foulT=new Set(), TOASTS=[];
+  function addToast(e){
     const key=Math.round(e.t);
     if(e.type==='foul'){
       const adv=advAt[key], victim=nearestOpp(e.team,e.x,e.y,e.t);
@@ -827,7 +865,7 @@ const DATA = __DATA__;
                   : `<b>${name(e.pid,e.t)}</b>${victim>=0?' on <b>'+name(victim,e.t)+'</b>':''}`,
         where:zone(e.x,e.y), adv:!!adv});
     } else if(e.type==='advantage'){
-      if(foulT.has(key)) continue;               // shown as part of the foul toast
+      if(foulT.has(key)) return;                 // shown as part of the foul toast
       TOASTS.push({t:e.t,kind:'advantage',icon:'▶',title:'Advantage',
         main:`<b>${name(e.pid,e.t)}</b> plays on`, where:zone(e.x,e.y), adv:true});
     } else if(e.type==='offside'){
@@ -853,7 +891,6 @@ const DATA = __DATA__;
         main:`${abbr(e.team===0?'home':'away')} awarded`, where:zone(e.x,e.y)});
     }
   }
-  TOASTS.sort((a,b)=>a.t-b.t);
   function spawnToast(m){
     const el=document.createElement('div');
     el.className='toast k-'+m.kind;
@@ -872,11 +909,27 @@ const DATA = __DATA__;
   // puts it in the event's playerId slot) — the lookup never listed that key, so
   // n fell through to 0 and the pill rendered a literal "+0". Read pid too, and
   // hard-guard: a board with nothing on it is not a board.
-  const AT=EV.filter(e=>/added.?time|stoppage/i.test(e.type||'')).map(e=>{
+  const AT=[];
+  function addAddedTime(e){
     const n=[e.min,e.minutes,e.n,e.value,e.amount,e.added,e.pid].find(v=>v!=null) ?? 0;
-    const k=EV.filter(x=>x.type==='kickoff'&&x.t>e.t).sort((a,b)=>a.t-b.t)[0];
-    return {t:e.t, n:Math.max(0,Math.round(n)), half:e.half??e.period??0, end:k?k.t:DUR};
-  }).filter(a=>a.n>0);
+    if(Math.round(n)>0) AT.push({t:e.t, n:Math.round(n), half:e.half??e.period??0});
+  }
+  const atEnd = a => { const k=EV.find(x=>x.type==='kickoff'&&x.t>a.t); return k?k.t:Infinity; };
+  // The one place an event becomes a feed line, a goal, a toast, a board or a break. Frames first:
+  // a toast looks up who was nearest at the event's instant.
+  function ingestEvents(list){
+    for(const e of list){ if(e.type==='advantage') advAt[Math.round(e.t)]=e; else if(e.type==='foul') foulT.add(Math.round(e.t)); }
+    for(const e of list){
+      if(SHOWN.has(e.type)) feedEvents.push(e);
+      if(e.type==='goal'){ goals.push(e); GOAL_BUMPS.push({t:e.t, side:scoringSide(e.t)}); }
+      else if(e.type==='half_time') HT_EV=HT_EV||e;
+      else if(e.type==='full_time') FT_EV=e;
+      else if(/added.?time|stoppage/i.test(e.type||'')) addAddedTime(e);
+      addToast(e);
+    }
+    goals.sort((x,y)=>x.t-y.t); TOASTS.sort((x,y)=>x.t-y.t);
+  }
+  ingestEvents(EV);
   const elAtBoard=document.getElementById('atboard'), elAtBoardN=document.getElementById('atBoardN'),
         elAtBoardLbl=document.getElementById('atBoardLbl'),
         elAtPill=document.getElementById('atPill'), elAtPillN=document.getElementById('atPillN');
@@ -888,7 +941,7 @@ const DATA = __DATA__;
     clearTimeout(atBoardTimer); atBoardTimer=setTimeout(()=>elAtBoard.classList.remove('on'),4000);
   }
   function updateAddedTimeIndicator(ms){
-    let a=null; for(const e of AT){ if(ms>=e.t && ms<e.end){ a=e; break; } }
+    let a=null; for(const e of AT){ if(ms>=e.t && ms<atEnd(e)){ a=e; break; } }
     if(a){ elAtPillN.textContent=a.n; elAtPill.classList.add('on'); }
     else elAtPill.classList.remove('on');
   }
@@ -901,7 +954,7 @@ const DATA = __DATA__;
     // Round-30: side comes from the SCORE DELTA, never from the toucher's team —
     // an own goal counts for the other side and the card must say so (and the
     // star-burst on the scorer is suppressed; see the celebration draw block).
-    const sc=scoreAt(g.t), who=name(g.pid,g.t), side=scoringSide(g.t), og=isOwnGoal(g);
+    const sc=scoreAt(g.t), who=name(g.pid,g.t,plain), side=scoringSide(g.t), og=isOwnGoal(g);
     const tm=(side<0?(g.team===0?0:1):side)===0?abbr('home'):abbr('away');
     elFlashScore.innerHTML=`${abbr('home')} ${sc.hs} <span class="dash">–</span> ${sc.as} ${abbr('away')}`;
     elFlashWho.textContent=`${og?'OWN GOAL · ':''}${who} · ${tm} · ${mmss(g.t)}`;
@@ -914,6 +967,7 @@ const DATA = __DATA__;
   const CELEBRATE_MS=2600, REPLAY_LEAD=8000, REPLAY_SPEED=0.5;
 
   function setTime(ms,jump){
+    if(!FR.length) return;
     prevT=t;
     t=Math.max(0,Math.min(DUR,ms));
     render(t);
@@ -929,7 +983,7 @@ const DATA = __DATA__;
                        el.classList.add('on'); }
               else el.classList.remove('on'); } }
     if(!jump && !cine.active) crossEvents(prevT,t);
-    if(t>=DUR && playing) pause();
+    if(t>=DUR && playing && ended) pause();    // a stream waits at its edge instead
   }
   // fire once-off overlays when playback crosses their instant (forward, live)
   function crossEvents(a,b){
@@ -971,7 +1025,9 @@ const DATA = __DATA__;
     if(cine.active){
       if(cine.phase==='celebrate'){
         render(cine.goal.t);                   // hold + animate the burst
-        if(now>=cine.holdUntil) enterReplay();
+        // A match still being played has moved on during the celebration: no slow-motion replay, just
+        // catch up (streamStep). Rewinding shows it again.
+        if(now>=cine.holdUntil){ if(ended) enterReplay(); else endCine(); }
         requestAnimationFrame(loop); return;
       }
       if(cine.phase==='replay'){
@@ -980,29 +1036,49 @@ const DATA = __DATA__;
         setTime(nt,false); requestAnimationFrame(loop); return;   // cine.active gates crossEvents
       }
     }
-    setTime(t+dt,false);
+    setTime(ended?t+dt:streamStep(dt),false);
     requestAnimationFrame(loop);
   }
+  // ----- playing a match that is still arriving -----
+  // The playhead sits a quarter of a second behind the newest frame, so there is always a pair to
+  // interpolate between, and is steered back there rather than pinned: a late packet slows it for a
+  // moment instead of freezing it. A gap too wide to run down (tab hidden, long pause) is a cut.
+  function streamStep(dt){
+    const k=Math.max(1,speed), edge=Math.max(0,DUR-260*k);
+    if(!following){ const nt=t+dt; if(nt>=edge) setFollowing(true); return Math.min(nt,DUR); }
+    const err=edge-t;
+    if(err>4000*k) return edge;
+    return Math.min(DUR, t+dt*Math.max(0,Math.min(2.5,1+err/(900*k))));
+  }
+  const elLive=document.getElementById('golive');
+  function setFollowing(on){ following=on; elLive.classList.toggle('on',STREAM&&!ended&&!on); }
+  elLive.onclick=()=>{ cancelCine(); setTime(Math.max(0,DUR-260),true); setFollowing(true); if(!playing) play(); };
+  // Every control that moves the playhead comes through here.
+  function seekTo(ms){ setTime(ms,true); if(!ended) setFollowing(t>=DUR-900); }
   const elPlay=document.getElementById('play');
-  function play(){ if(t>=DUR) setTime(0,true); playing=true; last=0; elPlay.textContent='❚❚ Pause';
+  function play(){ if(t>=DUR&&ended) setTime(0,true); playing=true; last=0; elPlay.textContent='❚❚ Pause';
     elClockBug.classList.remove('paused'); requestAnimationFrame(loop); }
   function pause(){ playing=false; elPlay.textContent='▶ Play'; elClockBug.classList.add('paused'); }
   function toggle(){
+    // Pausing at the live edge pauses the match itself; rewound, only the playback.
+    if(!ended && following && !cine.active && opts.onPause) opts.onPause(playing);
     if(cine.active){ cancelCine(); if(!playing){ playing=true; last=0; requestAnimationFrame(loop); } return; }
     playing?pause():play();
   }
 
   // ----- wire UI -----
   elPlay.onclick=toggle;
-  document.getElementById('restart').onclick=()=>{ cancelCine(); setTime(0,true); };
-  document.getElementById('skipGoal').onclick=()=>{ cancelCine(); if(goals.length){ pause(); setTime(Math.max(0,goals[0].t-3000),true); play(); } };
-  elSeek.oninput=()=>{ cancelCine(); const wasPlaying=playing; pause(); setTime(DUR*elSeek.value/1000,true); if(wasPlaying) play(); };
+  document.getElementById('restart').onclick=()=>{ cancelCine(); seekTo(0); };
+  document.getElementById('skipGoal').onclick=()=>{ cancelCine(); if(goals.length){
+    // The next goal from here, round to the first after the last. (-2900: standing in a goal's own run-up, move on.)
+    const g=goals.find(x=>x.t-2900>t)||goals[0]; pause(); seekTo(Math.max(0,g.t-3000)); play(); } };
+  elSeek.oninput=()=>{ cancelCine(); const wasPlaying=playing; pause(); seekTo(DUR*elSeek.value/1000); if(wasPlaying) play(); };
   document.getElementById('spd').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
-    cancelCine(); speed=parseFloat(b.dataset.s); cine.savedSpeed=speed;
+    cancelCine(); speed=parseFloat(b.dataset.s); cine.savedSpeed=speed; if(!ended&&opts.onSpeed) opts.onSpeed(speed);
     [...e.currentTarget.children].forEach(c=>c.classList.toggle('on',c===b)); });
   document.querySelectorAll('.jumps button').forEach(btn=>btn.addEventListener('click',()=>{
     cancelCine(); const wasPlaying=playing; pause();
-    setTime(t+parseFloat(btn.dataset.j)*1000,true);
+    seekTo(t+parseFloat(btn.dataset.j)*1000);
     if(wasPlaying) play();
   }));
   // ----- view size: how big the pitch is drawn (the canvas itself always renders at 1130x760) -----
@@ -1025,8 +1101,8 @@ const DATA = __DATA__;
 
   window.addEventListener('keydown',e=>{
     if(e.code==='Space'){ e.preventDefault(); toggle(); }
-    else if(e.code==='ArrowRight'){ cancelCine(); pause(); setTime(t+5000,true); }
-    else if(e.code==='ArrowLeft'){ cancelCine(); pause(); setTime(t-5000,true); }
+    else if(e.code==='ArrowRight'){ cancelCine(); pause(); seekTo(t+5000); }
+    else if(e.code==='ArrowLeft'){ cancelCine(); pause(); seekTo(t-5000); }
     else if(e.key==='-'){ stepScale(-1); }
     else if(e.key==='='||e.key==='+'){ stepScale(1); }
   });
@@ -1035,21 +1111,55 @@ const DATA = __DATA__;
   document.getElementById('sbHomeAbbr').textContent=abbr('home');
   document.getElementById('sbAwayAbbr').textContent=abbr('away');
   document.getElementById('seedn').textContent=D.seed;
-  document.getElementById('metaline').textContent=
-    `${DATA.final.shots} shots · ${Math.round(DATA.final.possHome)}% – ${100-Math.round(DATA.final.possHome)}% possession · ${mmss(DUR)}`;
+  function setTotals(f){ document.getElementById('metaline').textContent = f ? `${f.shots} shots · ${Math.round(f.possHome)}% – ${100-Math.round(f.possHome)}% possession` + (ended?` · ${mmss(DUR)}`:'') : ''; }
+  setTotals(D.final);
   // goal marks on scrubber
   const elMarks=document.getElementById('marks');
-  elMarks.innerHTML=goals.map(g=>`<div class="mark" data-lbl="${name(g.pid,g.t)}" style="left:${(g.t/DUR*100).toFixed(2)}%"></div>`).join('');
+  function drawMarks(){
+    elMarks.innerHTML=goals.map(g=>`<div class="mark" data-lbl="${name(g.pid,g.t)}" style="left:${(g.t/DUR*100).toFixed(2)}%"></div>`).join('');
+    // A label sits centred over its mark, except at the ends of the bar, where it would run off it; and
+    // two goals close together keep one label, or neither can be read.
+    const w=elMarks.clientWidth; let free=-1;
+    for(const el of elMarks.children){
+      const x=parseFloat(el.style.left)/100*w, lw=parseFloat(getComputedStyle(el,'::after').width)||0;
+      const at=Math.max(0,Math.min(w-lw,x-lw/2));
+      if(at<free) el.classList.add('bare'); else { el.style.setProperty('--lx',`${(at-x).toFixed(1)}px`); free=at+lw+6; }
+    }
+  }
+  window.addEventListener('resize',drawMarks);
+  drawMarks();
   // lineups
   function sideHTML(side){
     const list = side==='home'?homeIds:awayIds;
-    return `<div class="head"><span class="dot" style="background:${side==='home'?COL.home:COL.away}"></span><span class="abbr">${abbr(side)}</span></div>
+    return `<div class="head"><span class="dot" style="background:${side==='home'?COL.home:COL.away}"></span><span class="abbr">${sideName(side)}</span></div>
       <ul>${list.map(r=>`<li><span class="no">${shirt(r.id)}</span><span class="nm">${short(r.name)}</span><span class="rl">${r.role}</span></li>`).join('')}</ul>`;
   }
-  document.getElementById('homeSide').innerHTML=sideHTML('home');
-  document.getElementById('awaySide').innerHTML=sideHTML('away');
+  function drawLineups(){ document.getElementById('homeSide').innerHTML=sideHTML('home'); document.getElementById('awaySide').innerHTML=sideHTML('away'); }
+  drawLineups();
 
-  setTime(0,true);
+  if(FR.length) setTime(0,true);      // a stream draws its first frame when it arrives (append)
   window.__seek = (ms) => setTime(ms, true);   // headless screenshot hook
-})();
+  let marksAt=0;
+  return {
+    play, pause, seek:seekTo,
+    get time(){ return t; }, get duration(){ return DUR; },
+    append({frames=[], events=[], subs=[], roster=null, final=null}){
+      const wasEmpty=!FR.length;
+      for(const f of frames) FR.push(f);
+      for(const e of events) EV.push(e);
+      for(const s of subs){ SUBS.push(s); indexSub(s); }
+      if(roster){ setRoster(roster); drawLineups(); }
+      ingestFrames(frames); ingestEvents(events);
+      if(final) setTotals(final);
+      // the marks are placed as a share of a length that keeps growing
+      if(events.some(e=>e.type==='goal') || DUR-marksAt>15000){ marksAt=DUR; drawMarks(); }
+      if(wasEmpty&&FR.length){ setTime(FR[0].t,true); play(); }
+    },
+    // The match may be paused from the other end (another manager, a refused command).
+    setPaused(on){ if(following && !cine.active && on===playing) (on?pause:play)(); },
+    finish(){ ended=true; setFollowing(false); drawMarks(); },
+  };
+}
+if(DATA) boot(DATA);
+else { document.documentElement.classList.add('embed'); window.FootyViewer={boot}; }
 </script>

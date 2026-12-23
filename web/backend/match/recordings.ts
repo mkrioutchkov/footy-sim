@@ -17,6 +17,8 @@ export type RecKind = 'fixture' | 'cup';
 export interface Recording { kind: RecKind; refId: number; path: string; homeScore: number; awayScore: number; frames: number; bytes: number }
 
 export const recRel = (kind: RecKind, refId: number): string => `recordings/${kind}-${refId}.ndjson.gz`;
+// The match viewer's data for the same match (viewer-data.ts).
+export const viewerRel = (kind: RecKind, refId: number): string => `recordings/${kind}-${refId}.viewer.json.gz`;
 export const eventsRel = (kind: RecKind, refId: number): string => `recordings/${kind}-${refId}.events.json`;
 
 // A match is recorded iff it has a human stakeholder — a human manager on either side (even if
@@ -82,6 +84,7 @@ export function pruneRecordings(opts: { keep?: number; maxAgeDays?: number; now?
     // delete the paired format-2 events log too (sibling of the .ndjson.gz)
     const ev = path.join(DATA_DIR, r.path.replace(/\.ndjson\.gz$/, '.events.json'));
     try { if (existsSync(ev)) rmSync(ev, { force: true }); } catch { /* best effort */ }
+    try { rmSync(path.join(DATA_DIR, r.path.replace(/\.ndjson\.gz$/, '.viewer.json.gz')), { force: true }); } catch { /* best effort */ }
     del.run(r.id);
   }
   return { pruned: doomed.length, files, kept: all.length - doomed.length };
@@ -98,6 +101,7 @@ export function purgeRecordings(kind: RecKind, refIds: number[]): void {
     const row = sel.get(kind, id) as { path: string } | undefined;
     if (row) { try { const abs = path.join(DATA_DIR, row.path); if (existsSync(abs)) rmSync(abs, { force: true }); } catch { /* best effort */ } }
     try { const ev = path.join(DATA_DIR, eventsRel(kind, id)); if (existsSync(ev)) rmSync(ev, { force: true }); } catch { /* best effort */ }
+    try { rmSync(path.join(DATA_DIR, viewerRel(kind, id)), { force: true }); } catch { /* best effort */ }
     del.run(kind, id);
   }
 }

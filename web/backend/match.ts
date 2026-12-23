@@ -12,7 +12,8 @@
 //   match/capture.ts      producing a recording: captureLineStream, recordMatch, the record queue
 //   match/events-log.ts   the event-sourced command log + its self-contained re-sim spec
 //   match/pacer.ts        paceStep + FramePacer — pacing frames to one client (DEFAULT_FRAME_MS)
-//   match/streams.ts      the three frame sources: MatchStream / ReplayStream / EventsReplayStream
+//   match/viewer-data.ts  the match viewer's document for a recorded match
+//   match/streams.ts      the two frame sources: MatchStream / EventsReplayStream
 //   match/pool.ts         MATCH_CONCURRENCY + mapPool — how many engines a matchday may run
 //   match/play.ts         playFixture / playCupTie / playVirtualTie / recordReplay
 //
@@ -32,7 +33,8 @@ export {
   writeEventsLog, loadEventsLog, commandsToTimeline, buildReplaySpec, tacticsReview, replayViaTimeline,
 } from './match/events-log.ts';
 export { DEFAULT_FRAME_MS, type PaceStep, paceStep } from './match/pacer.ts';
-export { MatchStream, ReplayStream, EventsReplayStream } from './match/streams.ts';
+export { MatchStream, EventsReplayStream } from './match/streams.ts';
+export { viewerData, viewerRaw, publishViewerData, discardViewerRaw } from './match/viewer-data.ts';
 export { MATCH_CONCURRENCY, mapPool } from './match/pool.ts';
 export {
   type PlayResult, type CupTieResult, type VirtualPlayer,

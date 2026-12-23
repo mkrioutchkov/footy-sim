@@ -1,6 +1,6 @@
-// The three frame SOURCES a watch socket can be attached to, all riding the shared FramePacer:
-// MatchStream (a live engine spawn, the only one that accepts shouts), ReplayStream (a stored
-// recording, seekable) and EventsReplayStream (a paced re-sim from a persisted command log).
+// The two frame SOURCES a watch socket can be attached to, both riding the shared FramePacer. (A
+// recorded match needs neither: the browser fetches it whole — viewer-data.ts.)
+// MatchStream (a live engine spawn, the only one that accepts shouts) and EventsReplayStream (a paced re-sim from a persisted command log).
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -228,79 +228,20 @@ export class MatchStream extends FramePacer {
   }
 }
 
-// Replay a stored recording through the same pacer — no engine spawn, no re-sim drift. A
-// recording is finished + immutable, so playback supports random-access seek/rewind (re-fill the
-// queue from a different clock) but no shouts; the client hides the tactics box on a replay.
-export class ReplayStream extends FramePacer {
-  private frames: string[];
-  // clockMs per line, extracted ONCE with a cheap regex at construction. seekTo() used to JSON.parse EVERY
-  // line on EVERY seek — on a ~20k-frame recording (~30MB of JSON) that was ~2-3s PER seek/scrub/−10s (the
-  // user's "rewind/−10s laggy"). A numeric pre-index makes a seek O(n) compares (~ms). null = no clockMs (a
-  // non-frame/metadata line) → always kept, matching the "a seek must preserve non-frame lines" intent.
-  private frameClocks: (number | null)[];
-  // Takes the already-loaded frames (loaded once by the caller) — so /ws/match can verify the
-  // recording actually has frames before choosing replay over the live re-sim, never leaving a
-  // viewer staring at a blank pitch because a row outlived its file.
-  constructor(ws: WebSocket, frames: string[], seed: number, homeName: string, awayName: string) {
-    super(ws, seed, homeName, awayName);
-    this.replay = true;
-    this.frames = frames;
-    this.frameClocks = frames.map(l => { const m = l.match(/"clockMs":(-?\d+(?:\.\d+)?)/); return m ? +m[1] : null; });
-    // the recording's real length — the client sizes its scrub slider to this instead of a fixed 96'
-    this.durationMs = this.frameClocks.reduce<number>((mx, c) => (c !== null && c > mx ? c : mx), 0);
-    ws.on('message', (d: Buffer) => this.onCommand(d));
-    ws.on('close', () => this.dispose());
-    this.seekTo(0);
-  }
-
-  // Load every frame at/after `fromMs` into the queue and (re)start pacing from there. Uses the pre-indexed
-  // frameClocks (no per-seek JSON.parse) so a seek is instant.
-  private seekTo(fromMs: number): void {
-    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
-    this.prevClock = null;
-    this.pending = fromMs <= 0 ? this.frames.slice()
-      : this.frames.filter((_l, i) => { const c = this.frameClocks[i]; return c === null || c >= fromMs; });   // keep non-frame/event lines (captureLineStream + loadRecording preserve them; a seek must too)
-    // Seeking past the end (the client scrub max is a generous fixed 96', most matches end ~94') filters to
-    // an empty queue → refill() is a no-op → the pitch/scrub would freeze with no feedback. Re-send the final
-    // frame so the last state (the real full-time) is (re)shown at the end of the track instead of stranding it.
-    if (this.pending.length === 0 && this.frames.length) this.pending = this.frames.slice(-1);
-    this.paused = false;
-    this.tick();
-  }
-
-  protected refill(): void { /* recording exhausted — playback is complete, leave the final frame up */ }
-
-  private onCommand(d: Buffer): void {
-    try {
-      const cmd = JSON.parse(d.toString()) as { type?: string; value?: unknown };
-      if (cmd.type === 'pause') this.togglePause();
-      // a client in LIVE mode sends distinct pause/resume — honour resume (a finished live match's URL
-      // still says ?live=1 but routes HERE once recorded; ignoring 'resume' left its pause button dead/inverted)
-      else if (cmd.type === 'resume') { if (this.paused) this.togglePause(); }
-      else if (cmd.type === 'speed' && typeof cmd.value === 'number') this.setSpeed(cmd.value);
-      else if (cmd.type === 'restart') this.seekTo(0);
-      else if (cmd.type === 'seek' && typeof cmd.value === 'number') this.seekTo(Math.max(0, cmd.value));
-    } catch { /* ignore */ }
-  }
-}
-
 let replaySeq = 0;
 // "▶ Replay from your shouts": stream a shout-driven match's re-sim from its persisted command log,
 // PACED like a live watch (no upfront wait). Spawns the engine on the self-contained events-log spec
 // (buildReplaySpec) and relays frames through the FramePacer's backpressure — pausing/resuming the
 // engine's stdout as the play queue drains — so the user watches it unfold instead of waiting ~8 min
 // for the emit-bound flat-out batch (replayViaTimeline). Immutable: pause/speed/restart, no tactics.
-// NOTE: frames are NOT tagged replay:true. This re-sim has no BACKEND random-access seek (it's a live
-// engine spawn), so it rides the SAME client-side buffer + rewind path a live watch uses — the scrub /
-// ⏪ / ⏮ / 🎞 controls then actually work (a rewind window into the buffered frames), instead of showing
-// dead backend-seek controls. The shout box stays hidden via the client's `live` flag, not this one.
+// The client rewinds through the frames it has already been sent, as it does for a live match; it hides
+// the shout box because this is not one.
 export class EventsReplayStream extends FramePacer {
   private proc: Proc | null = null;
   private buffer = '';
   private specFile: string;
   constructor(ws: WebSocket, log: EventsLog, seed: number, homeName: string, awayName: string) {
     super(ws, seed, homeName, awayName);
-    this.replay = false;
     this.specFile = path.join(SPEC_DIR, `replay-shouts-${replaySeq++}.json`);
     writeFileSync(this.specFile, JSON.stringify(buildReplaySpec(log)));
     this.start();

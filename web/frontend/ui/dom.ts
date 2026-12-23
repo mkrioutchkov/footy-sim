@@ -19,11 +19,6 @@ export function h(tag: string, attrs: Attrs = {}, ...kids: (Node | string)[]): H
 export function clickable(handler: () => void): Attrs {
   return { role: 'button', tabindex: '0', onclick: handler, onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } } };
 }
-// Global shortcuts must yield to anything the browser already treats as interactive. In particular,
-// Space on a focused button should click that button—not bubble into the match viewer's pause shortcut.
-export function isInteractiveTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('button, input, textarea, select, a, [role="button"], [contenteditable]');
-}
 // SVG sibling of h() — createElementNS so <svg> children render; values go in as attributes and
 // text as text nodes (so player names can't inject markup), same XSS-safe posture as h().
 export function svgEl(tag: string, attrs: Record<string, string | number | undefined> = {}, ...kids: (Node | string)[]): SVGElement {

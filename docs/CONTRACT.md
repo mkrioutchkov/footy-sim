@@ -11,7 +11,7 @@ cross-boundary change: announce it and update **both** sides in the same merge
 | Half | Owns | Talks to the other half via |
 |------|------|------------------------------|
 | **Engine session** | `engine/` (C++), `scripts/build-native.ps1` + `scripts/build-native.sh`, `tools/` (engine harness + python probes), produces `build/live.exe` (Windows) or `build/live` (Linux/macOS) | the binary + the JSON I/O below |
-| **Web session** | `web/backend/` (Fastify + node:sqlite), `web/frontend/` (SPA + PixiJS renderer), `dist/` | spawns the engine binary (`match.ts` resolves either name), reads its JSON |
+| **Web session** | `web/backend/` (Fastify + node:sqlite), `web/frontend/` (SPA + the match viewer), `dist/` | spawns the engine binary (`match.ts` resolves either name), reads its JSON |
 
 Build outputs and shared deps stay at the repo root by design: `build/`
 (engine binary), `dist/` (frontend build), `third_party/`. The **engine binary
@@ -34,6 +34,9 @@ build/live.exe SEED MINUTES --snapshot-in m.json                        # reload
   forever and locks the binary).
 - Without `--summary`, the engine streams per-tick frames (`EngineState`, below)
   to stdout — this is what the live-watch path consumes and paces to the client.
+- `--replay-out FILE` writes the match viewer's document (keyframes every 80ms, the full event
+  log, roster, substitutions) while the match runs, with any other flags. Valid JSON only after a
+  clean exit. The simulation never reads it.
 - `--frame-sample N` (N ≥ 2, not with `--summary`) thins that stream at the source,
   for a **recording**: the first frame, every Nth after it, and every frame carrying a
   score change, a `matchState` change or a fresh penalty/woodwork event. Each frame it
@@ -232,9 +235,10 @@ recorded frame is the authoritative final state.
 
 ### `MatchEvent.type` is part of the contract
 Adding an engine event means adding it to the `MatchEvent` union in
-`web/frontend/types.ts` AND giving it a label/colour in `web/frontend/renderer.ts`.
+`web/frontend/types.ts`, and, if a viewer should see it, giving it an icon and label in
+`web/frontend/public/viewer.html` (`EVICON`, `SHOWN`, `label`).
 Current set includes: `pass, shot, save, goal, header, woodwork, penalty, foul,
-offside, yellow, red, sub, …` (full list in types.ts).
+offside, yellow, red, sub, …`.
 
 ### ~~Known contract gap — chip filed for Boris~~ CLOSED 2026-08
 `shotsOnTarget`, `saves`, and `cornersAwarded` are now declared on `EngineState` in
@@ -265,8 +269,8 @@ engine only ever sees compiled directives, so replays stay byte-identical. See
 ```
 engine/         C++ match engine            build-native.ps1 (win) / .sh (posix)  →  build/live[.exe]
 web/backend/    Fastify + node:sqlite        npm run game     (:4000)
-web/frontend/   SPA + PixiJS renderer        npm run dev      (:5173, proxies /api,/ws → 4000)
-tools/          engine harness + py probes   npm run batch | scenarios | cpp-server
+web/frontend/   SPA + the match viewer       npm run dev      (:5173, proxies /api,/ws → 4000)
+tools/          engine harness + py probes   npm run batch | scenarios
 docs/           ARCHITECTURE · CONTRACT · TACTICS · SHOUTS_AND_PERSONALITY · STATSBOMB_DATA · REAL_DATA_AND_IP · TEAM
 ```
 - DB: SQLite via `node:sqlite`, file at `web/backend/data/footy.sqlite` (gitignored).
