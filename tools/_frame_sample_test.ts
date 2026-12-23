@@ -39,7 +39,9 @@ if (!existsSync(ENGINE)) {
 }
 
 const { findMatch, goals } = await import('./find-match.ts');
-const SEED = findMatch(ENGINE, 4, x => goals(x) > 0 && (x.woodworkHits > 0 || x.setPieces.penaltiesAwarded > 0)), MINUTES = 4, N = m.REPLAY_SAMPLE;
+// 8 minutes, not 4: after Round-60 no 4-minute match in 150 seeds has both a goal and a woodwork or penalty.
+const MINUTES = 8, N = m.REPLAY_SAMPLE;
+const SEED = findMatch(ENGINE, MINUTES, x => goals(x) > 0 && (x.woodworkHits > 0 || x.setPieces.penaltiesAwarded > 0));
 const engine = (extra: string[]) => spawn(ENGINE, [String(SEED), String(MINUTES), '--no-debug', ...extra], { stdio: ['ignore', 'pipe', 'ignore'] });
 
 const tA = Date.now();
