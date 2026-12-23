@@ -120,9 +120,14 @@ bool PlayerAI::passTargetGates(Player& t, const Perception& per,
     // lane the ball would not physically have to pass him on.
     const int jockeyEscortId = engine.jockeyLockEscort(p);
     const double laneLen = std::sqrt(ls);
+    // Round-59: the ball that meets a run in behind flies over the midfield, and was refused for the men
+    // it flies over. Club sides, who crowd that lane more than the exhibition ones, fed 6 runs a match in
+    // 235 (now 13). Only for a man already running: see the tombstone "Over the top" for the general ball.
+    const bool overMidLane = d > BREAK_PASS_LOFT_DIST && engine.isBreaking(t.id);
     for (auto& o : engine.state.players) {
         if (!isActiveOpponent(o, p.team)) continue;
         double t2 = clamp(((o.x - p.x) * dx + (o.y - p.y) * dy) / ls, 0.0, 1.0);
+        if (overMidLane && t2 > BREAK_PASS_LOFT_FROM && t2 < BREAK_PASS_LOFT_TO) continue;
         double perp = std::sqrt((o.x - p.x - t2 * dx) * (o.x - p.x - t2 * dx)
                               + (o.y - p.y - t2 * dy) * (o.y - p.y - t2 * dy));
         // STEP-IN realism (user 0:40 Kovac + the Okafor pass): a defender CLOSING on the lane reaches

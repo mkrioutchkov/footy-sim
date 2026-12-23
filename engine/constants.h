@@ -737,6 +737,9 @@ inline constexpr double BREAK_PASS_MISJUDGE    = 35.0;     // widest error in th
 inline constexpr double BREAK_PASS_HOLD        = 0.6;      // score taken off a ball played before the run is ready
 inline constexpr double BREAK_PASS_BONUS       = 0.5;      // score added to the ball that meets it
 inline constexpr double BREAK_PASS_MIN_ROOM    = 25.0;     // room from the nearest defender where the ball will arrive
+inline constexpr double BREAK_PASS_LOFT_DIST   = 240.0;    // Round-59: from this far passBallTo puts a through ball in the air, over whoever is in mid-lane
+inline constexpr double BREAK_PASS_LOFT_FROM   = 0.15;     // the stretch of the lane it clears, as shares of its length:
+inline constexpr double BREAK_PASS_LOFT_TO     = 0.80;     // a man on the passer's boot or near the landing still counts
 inline constexpr double BREAK_PASS_MIN_CHANCE  = 0.42;     // and the completion chance it needs
 
 // ── Round-50: the flank (agent_shoot_dribble.cpp, engine_defense_helpers.cpp) ──

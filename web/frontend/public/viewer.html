@@ -836,7 +836,7 @@ function boot(D, opts = {}) {
     return MAN_KIND[kind] ? `<b>${name(w,ms)}</b> ${MAN_KIND[kind][3]}${+target>=0?' '+name(+target,ms):''}` : '';
   }
   const NO_ORDERS={men:new Map(),team:[[],[]],since:new Map()};
-  function ordersAt(ms){ let lo=-1,hi=TAC.length-1; while(lo<hi){ const m=(lo+hi+1)>>1; if(TAC[m].t<=ms) lo=m; else hi=m-1; } return lo<0?NO_ORDERS:ORDERS[lo]; }
+  function ordersAt(ms){ let lo=-1,hi=TAC.length-1; while(lo<hi){ const m=(lo+hi+1)>>1; if(TAC[m].t<=Math.max(ms,500)) lo=m; else hi=m-1; } return lo<0?NO_ORDERS:ORDERS[lo]; }
   const surname = n => n.split(' ').pop();
 
   // Icons are strokes in a -1..1 box, pointing right; the arrows turn with the man's side and flank.
