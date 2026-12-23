@@ -667,6 +667,9 @@ inline constexpr double THROW_IN_MIN_TARGET    = 60.0;     // no 2-3m hand-offs:
 inline constexpr double THROW_TAKER_FLANK_RANGE = 260.0;   // a same-flank FB/WM within this takes the throw before the merely-nearest man
 inline constexpr double CORNER_AIM_ATTACKER_W  = 1.25;     // corner landing spot: weight of "an attacker is near it" against "no defender is near it" (was 0.5)
 
+// ── Viewer data (main.cpp --replay-out FILE, replay_out.h) ──
+inline constexpr double REPLAY_STEP_MS = 80.0;   // keyframe spacing: ~12.5fps, which the viewer splines between
+
 // ── Replay frame sampling (main.cpp --frame-sample N) ──
 // Output-only: nothing here is read by the simulation, so the RNG stream and every
 // summary are untouched whether or not the flag is given.

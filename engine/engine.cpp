@@ -278,7 +278,7 @@ int GameEngine::stageKickoffFormation(Team t) {
     // The arena block above already clears its lone defender, so this is a
     // no-op there.
     {
-        constexpr double CIRCLE_R = 91.5;    // 9.15 m, the ring viewer_template draws
+        constexpr double CIRCLE_R = 91.5;    // 9.15 m, the ring the viewer draws
         constexpr double STEP_Y   = 42.0;    // off the centre line, clear of the CM slot
         constexpr double CLEAR_R  = 92.5;    // sit just OUTSIDE the line, not on it
         for (auto& p : state.players) {

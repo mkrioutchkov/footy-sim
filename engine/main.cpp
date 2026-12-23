@@ -1,5 +1,7 @@
 #include "engine.h"
 #include "trace.h"
+#include "replay_out.h"
+#include "host.h"
 #include "nlohmann/json.hpp"
 #include <iostream>
 #include <fstream>
@@ -177,11 +179,13 @@ struct FrameSampler {
 }
 
 int main(int argc, char* argv[]) {
+    hostRunAtFullSpeed();
     int seed = 101;
     int minutes = 5;
     bool summaryOnly = false;
     bool debugMode = true;
     std::string tracePath;
+    std::string replayOutPath;  // --replay-out: write the match viewer's data (see replay_out.h)
     std::string snapshotPath;   // --snapshot-in: situation snapshot to resume from (see tools/snapshot_from_trace.py)
     std::string snapshotOutPath; // --snapshot-out: write a situation snapshot (incl. rngState) during this run
     double snapshotAtMs = -1;    // --snapshot-at: clock ms at which --snapshot-out captures
@@ -218,6 +222,7 @@ int main(int argc, char* argv[]) {
             }
         }
         else if (arg == "--trace" && i + 1 < argc) tracePath = argv[++i];
+        else if (arg == "--replay-out" && i + 1 < argc) replayOutPath = argv[++i];
         else if (arg == "--snapshot-in" && i + 1 < argc) snapshotPath = argv[++i];
         else if (arg == "--snapshot-out" && i + 1 < argc) snapshotOutPath = argv[++i];
         else if (arg == "--snapshot-at" && i + 1 < argc) snapshotAtMs = std::atof(argv[++i]);
@@ -417,6 +422,12 @@ int main(int argc, char* argv[]) {
             std::cerr << "Failed to open trace file: " << tracePath << "\n";
     }
 
+    ReplayWriter replay;
+    if (!replayOutPath.empty() && !replay.open(replayOutPath, seed)) {
+        std::cerr << "Failed to open replay file: " << replayOutPath << "\n";
+        return 1;
+    }
+
     auto start = std::chrono::high_resolution_clock::now();
 
     double lastOutput = 0;
@@ -431,6 +442,16 @@ int main(int argc, char* argv[]) {
         // engine appends to it regardless, so skipping the drain when --trace is
         // off would grow it for the whole match.
         auto traceEvents = engine.drainTraceEvents();
+        // An own goal belongs to the side that CONCEDED the toucher's error, every other event
+        // to the player's own team (Round-30 note in the trace branch below).
+        if (replay.isOpen()) {
+            for (const auto& e : traceEvents) {
+                int teamId = e.playerId < 0 ? -1 : (e.playerId < 11 ? 0 : 1);
+                if (e.ownGoal && e.type == "goal") teamId ^= 1;
+                replay.event(e, teamId);
+            }
+            replay.frame(engine);
+        }
         if (trace.isOpen()) {
             // v3: ship the smoothed display facing ALONGSIDE the raw angle, so a .bin
             // replay renders what the live web viewer renders instead of the shimmer.
@@ -509,6 +530,14 @@ int main(int argc, char* argv[]) {
         double pausedAccum = 0.0;
         bool paused = false;
         auto pauseStart = liveStart;
+        // Match time is counted from the last change of speed, not from kick-off. It used to be
+        // (all wall time so far) x (current speed), so slowing down from 8x to 1x put the target
+        // minutes behind the clock and the match stood still until real time caught up.
+        double clockBase = 0.0, wallBase = 0.0;
+        auto wallNow = [&]() {
+            auto now = paused ? pauseStart : std::chrono::steady_clock::now();
+            return std::chrono::duration<double, std::milli>(now - liveStart).count() - pausedAccum;
+        };
         for (;;) {
             // Drain + apply live commands. Match-global controls (speed/pause/resume) apply now;
             // `inject` is logged here and applied per-team in §1.3 (applyLiveCommands). NEVER block here.
@@ -520,7 +549,7 @@ int main(int argc, char* argv[]) {
                     std::string type = j.value("type", std::string());
                     if (type == "speed") {
                         double v = j.value("value", 1.0);
-                        if (v > 0.0) { liveSpeed = v; std::cerr << "[live] speed=" << liveSpeed << "\n"; }
+                        if (v > 0.0) { clockBase = engine.state.clockMs; wallBase = wallNow(); liveSpeed = v; std::cerr << "[live] speed=" << liveSpeed << "\n"; }
                     } else if (type == "pause") {
                         if (!paused) { paused = true; pauseStart = std::chrono::steady_clock::now(); std::cerr << "[live] paused\n"; }
                     } else if (type == "resume") {
@@ -555,9 +584,7 @@ int main(int argc, char* argv[]) {
                 }
             }
             if (paused) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); continue; }   // match clock holds
-            double wallMs = std::chrono::duration<double, std::milli>(
-                                std::chrono::steady_clock::now() - liveStart).count() - pausedAccum;
-            double targetClockMs = wallMs * liveSpeed;
+            double targetClockMs = clockBase + (wallNow() - wallBase) * liveSpeed;
             bool more = true;
             while (engine.state.clockMs < targetClockMs && (more = engine.step())) emit();
             if (!more) break;   // full-time
@@ -570,6 +597,7 @@ int main(int argc, char* argv[]) {
     // frame is a matchState change, so a thinned stream always ends on a finished frame.
     if (sampler.keep(engine)) std::cout << engine.getJSON() << std::endl;
 
+    if (replay.isOpen()) replay.finish(engine);
     if (trace.isOpen()) {
         trace.close();
         auto end = std::chrono::high_resolution_clock::now();
