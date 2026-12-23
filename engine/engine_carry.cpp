@@ -314,6 +314,13 @@ void GameEngine::updateControlledBall(double sec) {
     state.ball.lastToucherId = c->id; lastRicochetMs = -1e9;   // genuine touch supersedes ricochet restart memory
 }
 
+// A carrier stays 5px inside the lines. Round-55: a man who ran out over one to reach the ball
+// steps back in at a run; the plain clamp put him 2-3m inside in one frame. The ball never
+// follows him out (updateControlledBall clamps its own target).
+static double keepInside(double now, double before, double size, double maxStep) {
+    return clamp(now, std::min(5.0, before + maxStep), std::max(size - 5.0, before - maxStep));
+}
+
 void GameEngine::moveBallCarrier(double sdt) {
     Player* c = playerById(state.ball.controllerId);
     if (!c) return;
@@ -328,14 +335,25 @@ void GameEngine::moveBallCarrier(double sdt) {
     }
     // Round-52: the man on the ball has momentum too (see moveUnderMomentum). Told to stop, he
     // brakes; he used to stand still in the next tick from any speed.
+    // Round-55: only a man this function drives. A keeper holding the ball is moved by updateGK
+    // and a taker by the restart walk, and both read their velocity back off the step they took:
+    // gliding them by it as well fed the step into itself, and they shot up to 23m to and fro
+    // inside a second, ~15 times a match.
+    const bool drivenElsewhere = c->role == Role::GK || setPiece.armed || phase.kickoffPhase;
     const double brakePerTick = CARRY_ACCEL * CARRY_BRAKE_MUL * sdt / 1000.0;
-    const double carriedSpeed = std::hypot(c->vx, c->vy);
-    if (c->dribbleType == 0 && carriedSpeed > brakePerTick) {
+    double carriedSpeed = std::hypot(c->vx, c->vy);
+    if (carriedSpeed > CARRY_ENTRY_SPEED_MAX) {
+        c->vx *= CARRY_ENTRY_SPEED_MAX / carriedSpeed;
+        c->vy *= CARRY_ENTRY_SPEED_MAX / carriedSpeed;
+        carriedSpeed = CARRY_ENTRY_SPEED_MAX;
+    }
+    if (c->dribbleType == 0 && carriedSpeed > brakePerTick && !drivenElsewhere) {
         const double keep = (carriedSpeed - brakePerTick) / carriedSpeed;
         c->vx *= keep;
         c->vy *= keep;
-        c->x = clamp(c->x + c->vx * sdt / 1000.0, 5.0, PITCH_W - 5.0);
-        c->y = clamp(c->y + c->vy * sdt / 1000.0, 5.0, PITCH_H - 5.0);
+        const double stepIn = CARRY_ENTRY_SPEED_MAX * sdt / 1000.0;
+        c->x = keepInside(c->x + c->vx * sdt / 1000.0, c->x, PITCH_W, stepIn);
+        c->y = keepInside(c->y + c->vy * sdt / 1000.0, c->y, PITCH_H, stepIn);
         c->targetX = c->x;
         c->targetY = c->y;
         updateControlledBall(0);
@@ -398,8 +416,8 @@ void GameEngine::moveBallCarrier(double sdt) {
             c->y += std::sin(moveAngle) * step;
         }
     }
-    c->x = clamp(c->x, 5.0, PITCH_W - 5.0);
-    c->y = clamp(c->y, 5.0, PITCH_H - 5.0);
+    c->x = keepInside(c->x, px, PITCH_W, CARRY_ENTRY_SPEED_MAX * secs);
+    c->y = keepInside(c->y, py, PITCH_H, CARRY_ENTRY_SPEED_MAX * secs);
     c->vx = (c->x - px) / secs;
     c->vy = (c->y - py) / secs;
     double actualSpeed = std::hypot(c->vx, c->vy);

@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 interface Summary {
@@ -43,4 +45,47 @@ for (const seed of [102, 103]) {
   assert((state.marking?.finalThirdSamples ?? 0) > 0, `seed ${seed} lacks marking telemetry`);
 }
 
-console.log('native scenarios passed: 20-minute flow, restart, tackle and loose-goal guards');
+// Nobody moves faster than a human for more than a blink. Round-52 gave the man on the ball a
+// braking glide that also ran for keepers holding it and for restart takers, who are moved
+// elsewhere: they rubber-banded up to 23 m in a second, and no summary metric noticed.
+// The half-time and post-goal walks are compressed time and are skipped.
+interface ReplayDoc { frames: { t: number; p: number[] }[]; events: { t: number; type: string }[] }
+const LURCH_SPEED = 160;        // px/s = 16 m/s
+const LURCH_FRAMES = 3;         // consecutive replay frames (~0.25 s)
+const WALK_BACK_MS = 45_000;
+
+function lurches(seed: number, minutes: number): string[] {
+  const dir = mkdtempSync(path.join(tmpdir(), 'footy-scenario-'));
+  const file = path.join(dir, 'match.json');
+  try {
+    const run = spawnSync(executable, [String(seed), String(minutes), '--no-debug', '--frame-sample', '1000000', '--replay-out', file], {
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    assert(run.status === 0, run.stderr || `seed ${seed} failed to write a replay`);
+    const doc = JSON.parse(readFileSync(file, 'utf8')) as ReplayDoc;
+    const breaks = doc.events.filter(e => e.type === 'half_time' || e.type === 'goal').map(e => e.t);
+    const streak = new Array<number>(22).fill(0);
+    const found: string[] = [];
+    for (let i = 1; i < doc.frames.length; i++) {
+      const a = doc.frames[i - 1], b = doc.frames[i];
+      const secs = (b.t - a.t) / 1000;
+      if (secs <= 0 || breaks.some(t => b.t >= t && b.t < t + WALK_BACK_MS)) { streak.fill(0); continue; }
+      for (let id = 0; id < 22; id++) {
+        const speed = Math.hypot(b.p[3 * id] - a.p[3 * id], b.p[3 * id + 1] - a.p[3 * id + 1]) / secs;
+        streak[id] = speed > LURCH_SPEED ? streak[id] + 1 : 0;
+        if (streak[id] === LURCH_FRAMES) found.push(`player ${id} at ${(b.t / 1000).toFixed(1)}s`);
+      }
+    }
+    return found;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+for (const seed of [1110, 2312]) {
+  const found = lurches(seed, 20);
+  assert(found.length === 0, `seed ${seed}: someone moved faster than ${LURCH_SPEED / 10} m/s: ${found.slice(0, 5).join(', ')}`);
+}
+
+console.log('native scenarios passed: 20-minute flow, restart, tackle, loose-goal and lurch guards');

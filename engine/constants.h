@@ -79,6 +79,7 @@ inline constexpr double MOVE_TRACK_JUMP_PX  = 3.0;     // a target that moves fu
 inline constexpr double MOVE_TRACK_SMOOTH   = 0.2;     // per tick, on the measured speed of the target he follows
 inline constexpr double CARRY_ACCEL         = 140.0;   // px/s2: the man on the ball, and his turn (rate <= accel / speed)
 inline constexpr double CARRY_BRAKE_MUL     = 1.8;
+inline constexpr double CARRY_ENTRY_SPEED_MAX = SPEED_SPRINT * 1.25;   // Round-55: momentum brought into a carry. A velocity read back off a position correction (a man clamped back inside the touchline: 29 m/s) is not one he ran at
 inline constexpr double CARRY_TURN_BACK_MIN = 0.35;    // share of his pace kept while he turns right round
 // Tackle lunge dash pace: the committed closing step toward the ball plays out
 // at this speed instead of the old single-tick snap (~900px/s, seed 305 0:09).
@@ -94,7 +95,7 @@ inline constexpr double LUNGE_DASH_SPEED = 120.0;
 // the kick releases the moment he arrives ("strikes as he arrives"). Pace is
 // explosive-but-human, well under the 250px/s OffBallOverspeed line.
 inline constexpr double RUNUP_LEAD_MS     = 900.0;  // window (before the scheduled release) when the approach begins
-inline constexpr double RUNUP_DASH_SPEED  = 132.0;  // approach pace, px/s — an explosive burst (above the LUNGE_DASH_SPEED=120 tackle-dash, but capped at the RUNUP_STRIKE_MAX strike ceiling below)
+inline constexpr double RUNUP_DASH_SPEED  = 80.0;   // Round-55: 132 -> 80 (13 m/s was visible as a slide; 8 still covers the longest run-up inside RUNUP_LEAD_MS). Approach pace, px/s — was an explosive burst (above the LUNGE_DASH_SPEED=120 tackle-dash, but capped at the RUNUP_STRIKE_MAX strike ceiling below)
 inline constexpr double RUNUP_STRIKE_MAX   = 180.0;  // hard ceiling on the run-up strike-tick step (px/s) — a human stride into the ball, never a sprint-teleport onto it
 inline constexpr double RUNUP_DIST_SHOT   = 52.0;   // ~4-5 steps back for a direct-shot free kick
 inline constexpr double RUNUP_DIST_PASS   = 30.0;   // compact ~2-step approach for a short-pass free kick
